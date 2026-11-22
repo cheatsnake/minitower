@@ -42,7 +42,7 @@ const sshJournalFixture = `2026-11-21T09:15:02+0000 host sshd[1234]: Accepted pa
 
 func TestSSHInitLoads(t *testing.T) {
 	run := &stubRunner{answers: map[string]stubResult{
-		"systemctl is-enabled ssh sshd": {out: "enabled\n"},
+		"systemctl is-enabled ssh sshd ssh.socket": {out: "enabled\n"},
 		"journalctl --no-pager -o short-iso -n 2000 -u ssh -u sshd": {
 			out: sshJournalFixture,
 		},
@@ -162,7 +162,7 @@ func TestSSHViewStates(t *testing.T) {
 
 func TestSSHDisabledFullLoad(t *testing.T) {
 	s := NewSSH(&stubRunner{answers: map[string]stubResult{
-		"systemctl is-enabled ssh sshd": {out: "not-found\ndisabled\n", err: errors.New("exit status 1")},
+		"systemctl is-enabled ssh sshd ssh.socket": {out: "not-found\ndisabled\n", err: errors.New("exit status 1")},
 		"journalctl --no-pager -o short-iso -n 2000 -u ssh -u sshd": {
 			out: sshJournalFixture,
 		},
@@ -214,12 +214,70 @@ func TestSSHTableView(t *testing.T) {
 		t.Errorf("password method style = %v, want warning", frame.Lines[2][5].Style)
 	}
 
+	// A password login carries the warning icon before its method.
+	if got := strings.TrimSpace(frame.Lines[2][5].Text); got != "△ password" {
+		t.Errorf("password method = %q, want the warning icon", got)
+	}
+
 	// Every table line has the same span count, so the columns align.
 	header := frame.Lines[0]
 	for li, line := range frame.Lines {
 		if len(line) != len(header) {
 			t.Fatalf("table line %d has %d spans, want %d", li, len(line), len(header))
 		}
+	}
+}
+
+func TestSSHPasswordHint(t *testing.T) {
+	s := NewSSH(errRunner{})
+	s.Update(sshLoaded{
+		server: sys.SSHServerPresent,
+		logins: []sys.SSHLogin{
+			{When: time.Date(2026, 11, 22, 8, 50, 0, 0, time.UTC), User: "dave", Method: "publickey"},
+			{When: time.Date(2026, 11, 21, 9, 15, 2, 0, time.UTC), User: "alice", Method: "password"},
+		},
+	})
+
+	// The cursor sits on the key row: no hint anywhere.
+	frame := s.View(40, 10)
+	if strings.Contains(frameText(frame), "Prefer a key") {
+		t.Errorf("a key row should not show the hint: %q", frameText(frame))
+	}
+
+	// Navigate to the password row: the hint pins to the bottom line
+	// and the frame fills the pane height.
+	s.Update(Input{Kind: InputDown})
+	frame = s.View(40, 10)
+	if len(frame.Lines) != 10 {
+		t.Fatalf("lines = %d, want the full pane height 10", len(frame.Lines))
+	}
+	last := frame.Lines[9]
+	if last[0].Text != "△ " || last[0].Style != view.StyleWarning {
+		t.Errorf("hint icon = %+v", last[0])
+	}
+	joined := frameText(frame)
+	if !strings.Contains(joined, "Prefer a key") {
+		t.Errorf("view lost the hint: %q", joined)
+	}
+	// The cursor keeps its arrow on a password row: the icon lives in
+	// the method cell now.
+	cursorLine := frame.Lines[2]
+	if cursorLine[0].Text != "▸ " || cursorLine[0].Style != view.StyleAccent {
+		t.Errorf("cursor mark on password row = %+v", cursorLine[0])
+	}
+	if got := strings.TrimSpace(cursorLine[5].Text); got != "△ password" {
+		t.Errorf("password method = %q, want the warning icon", got)
+	}
+	// The hint stands below the rows, not above them.
+	if strings.Index(joined, "Prefer a key") < strings.Index(joined, "dave") {
+		t.Errorf("hint is not at the bottom: %q", joined)
+	}
+
+	// Move away: the hint hides again.
+	s.Update(Input{Kind: InputUp})
+	frame = s.View(40, 10)
+	if strings.Contains(frameText(frame), "Prefer a key") {
+		t.Errorf("the hint should hide on a key row: %q", frameText(frame))
 	}
 }
 

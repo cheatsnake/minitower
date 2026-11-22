@@ -34,12 +34,13 @@ const (
 	SSHServerPresent
 )
 
-// SSHServerState reports the state of the SSH server. The server unit
-// goes under two names, ssh and sshd, so both are asked. systemctl
-// is-enabled exits with a non-zero code for a disabled unit, so the
-// output is parsed even when the run reports an error.
+// SSHServerState reports the state of the SSH server. The service
+// goes under two names, ssh and sshd, and newer distros start it
+// through the ssh.socket activation socket, so all three are asked.
+// systemctl is-enabled exits with a non-zero code for a disabled
+// unit, so the output is parsed even when the run reports an error.
 func SSHServerState(ctx context.Context, run Runner) (SSHServer, error) {
-	out, err := run.Run(ctx, "systemctl", "is-enabled", "ssh", "sshd")
+	out, err := run.Run(ctx, "systemctl", "is-enabled", "ssh", "sshd", "ssh.socket")
 	state := ParseSSHServerState(out)
 	if state == SSHServerUnknown && err != nil {
 		return state, err

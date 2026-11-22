@@ -117,8 +117,8 @@ func (s *SSH) due(at time.Time) bool {
 }
 
 // sshTableRows turns the logins into table rows. The cursor row shows
-// the accent mark, and its user cell uses the accent style. A login
-// made with a password shows its method in the warning style.
+// the accent mark and the accent user cell. A login made with a
+// password gets the warning icon in front of its method word.
 func sshTableRows(logins []sys.SSHLogin, cursor int, now time.Time) []tableRow {
 	rows := make([]tableRow, len(logins))
 	for i, login := range logins {
@@ -128,8 +128,9 @@ func sshTableRows(logins []sys.SSHLogin, cursor int, now time.Time) []tableRow {
 			mark = view.Span{Text: "▸ ", Style: view.StyleAccent}
 			userStyle = view.StyleAccent
 		}
-		methodStyle := view.StyleFaint
-		if login.Method == sshMethodPassword {
+		method, methodStyle := login.Method, view.StyleFaint
+		if method == sshMethodPassword {
+			method = "△ " + method
 			methodStyle = view.StyleWarning // weak auth is worth a look
 		}
 		rows[i] = tableRow{
@@ -137,7 +138,7 @@ func sshTableRows(logins []sys.SSHLogin, cursor int, now time.Time) []tableRow {
 			cells: []tableCell{
 				{text: sshWhenText(login.When, now), style: view.StyleFaint},
 				{text: login.User, style: userStyle},
-				{text: login.Method, style: methodStyle},
+				{text: method, style: methodStyle},
 				{text: login.IP, style: view.StyleText},
 			},
 		}
@@ -198,8 +199,18 @@ func (s *SSH) View(width, height int) view.Frame {
 		return view.New(head...)
 	}
 
+	// The cursor row pins a hint when its login used a password.
+	var hint view.Line
+	if s.cursorOnPassword() {
+		hint = sshPasswordHint()
+	}
+	hintHeight := 0
+	if hint != nil {
+		hintHeight = 1
+	}
+
 	layout := layoutTable(sshColumns, sshTableRows(s.logins, s.cursor, time.Now()), width)
-	bodyHeight := height - len(head) - layout.header
+	bodyHeight := height - len(head) - layout.header - hintHeight
 	if bodyHeight < 1 {
 		// No room for rows: show only the pinned lines.
 		return view.New(head...)
@@ -207,9 +218,34 @@ func (s *SSH) View(width, height int) view.Frame {
 	offset, first, last := scrollTable(layout, s.offset, s.cursor, bodyHeight)
 	s.offset = offset
 
-	lines := make([]view.Line, 0, len(head)+layout.header+height)
+	lines := make([]view.Line, 0, height)
 	lines = append(lines, head...)
 	lines = append(lines, layout.lines[:layout.header]...)
 	lines = append(lines, layout.windowLines(first, last)...)
+	// Blank lines push the hint to the bottom line of the pane.
+	if hint != nil {
+		for range max(height-len(lines)-1, 0) {
+			lines = append(lines, view.Row())
+		}
+		lines = append(lines, hint)
+	}
 	return view.New(lines...)
+}
+
+// cursorOnPassword reports whether the cursor row is a login made
+// with a password.
+func (s *SSH) cursorOnPassword() bool {
+	return s.cursor >= 0 && s.cursor < len(s.logins) &&
+		s.logins[s.cursor].Method == sshMethodPassword
+}
+
+// sshPasswordHint explains why a password login is a warning.
+func sshPasswordHint() view.Line {
+	return view.Row(
+		view.Span{Text: "△ ", Style: view.StyleWarning},
+		view.Span{
+			Text:  "Password login: a password can be stolen or guessed. Prefer a key.",
+			Style: view.StyleFaint,
+		},
+	)
 }

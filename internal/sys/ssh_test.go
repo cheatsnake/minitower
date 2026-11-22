@@ -116,6 +116,7 @@ func TestParseSSHServerState(t *testing.T) {
 		{"enabled", "enabled\n", SSHServerPresent},
 		{"two enabled units", "enabled\nenabled\n", SSHServerPresent},
 		{"enabled after disabled", "disabled\nenabled\n", SSHServerPresent},
+		{"socket activated", "disabled\nalias\nenabled\n", SSHServerPresent},
 		{"static", "static\n", SSHServerPresent},
 		{"disabled", "disabled\n", SSHServerDisabled},
 		{"disabled beside missing", "not-found\ndisabled\n", SSHServerDisabled},
@@ -132,7 +133,7 @@ func TestParseSSHServerState(t *testing.T) {
 
 func TestSSHServerState(t *testing.T) {
 	run := &cmdRunner{answers: map[string]cmdResult{
-		"systemctl is-enabled ssh sshd": {out: "disabled\n", err: errors.New("exit status 1")},
+		"systemctl is-enabled ssh sshd ssh.socket": {out: "disabled\n", err: errors.New("exit status 1")},
 	}}
 	state, err := SSHServerState(context.Background(), run)
 	if err != nil {
@@ -141,14 +142,14 @@ func TestSSHServerState(t *testing.T) {
 	if state != SSHServerDisabled {
 		t.Errorf("state = %v, want disabled", state)
 	}
-	if len(run.commands) != 1 || run.commands[0] != "systemctl is-enabled ssh sshd" {
+	if len(run.commands) != 1 || run.commands[0] != "systemctl is-enabled ssh sshd ssh.socket" {
 		t.Errorf("commands = %v, want one systemctl call", run.commands)
 	}
 }
 
 func TestSSHServerStateMissing(t *testing.T) {
 	run := &cmdRunner{answers: map[string]cmdResult{
-		"systemctl is-enabled ssh sshd": {out: "not-found\nnot-found\n", err: errors.New("exit status 4")},
+		"systemctl is-enabled ssh sshd ssh.socket": {out: "not-found\nnot-found\n", err: errors.New("exit status 4")},
 	}}
 	state, err := SSHServerState(context.Background(), run)
 	if err != nil {
@@ -161,7 +162,7 @@ func TestSSHServerStateMissing(t *testing.T) {
 
 func TestSSHServerStateUnknownError(t *testing.T) {
 	run := &cmdRunner{answers: map[string]cmdResult{
-		"systemctl is-enabled ssh sshd": {out: "some junk\n", err: errors.New("exit status 1")},
+		"systemctl is-enabled ssh sshd ssh.socket": {out: "some junk\n", err: errors.New("exit status 1")},
 	}}
 	state, err := SSHServerState(context.Background(), run)
 	if err == nil {
