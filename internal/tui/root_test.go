@@ -1,0 +1,502 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/cheatsnake/minitower/internal/config"
+	"github.com/cheatsnake/minitower/internal/screens"
+	"github.com/cheatsnake/minitower/internal/sys"
+	"github.com/cheatsnake/minitower/internal/view"
+)
+
+// errRunner blocks every command in tui tests.
+type errRunner struct{}
+
+func (errRunner) Run(context.Context, string, ...string) (string, error) {
+	return "", errors.New("no system in tests")
+}
+
+func newTestModel(t *testing.T) Model {
+	t.Helper()
+	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	return New(config.Default(), store, screens.NewRow(screens.Deps{Run: errRunner{}}), errRunner{})
+}
+
+func keyMsg(s string) tea.KeyMsg {
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+}
+
+func update(m Model, msgs ...tea.Msg) Model {
+	for _, msg := range msgs {
+		next, _ := m.Update(msg)
+		m = next.(Model)
+	}
+	return m
+}
+
+func TestNewNormalizesSettings(t *testing.T) {
+	broken := config.Settings{Layout: config.LayoutKind("bogus")}
+	m := New(broken, nil, screens.NewRow(screens.Deps{Run: errRunner{}}), nil)
+	if m.Settings().Layout != config.LayoutSingle {
+		t.Errorf("layout = %q, want single", m.Settings().Layout)
+	}
+}
+
+func TestUpdateStoresSize(t *testing.T) {
+	m := update(newTestModel(t), tea.WindowSizeMsg{Width: 100, Height: 30})
+	w, h := m.Size()
+	if w != 100 || h != 30 {
+		t.Errorf("size = %dx%d, want 100x30", w, h)
+	}
+}
+
+func TestFocusCycles(t *testing.T) {
+	// A single pane has one focus slot only.
+	m := update(newTestModel(t), specialKeyMsg(tea.KeyTab))
+	if m.FocusedPane() != 0 {
+		t.Errorf("single pane focus = %d, want 0", m.FocusedPane())
+	}
+
+	// In a dual layout the focus cycles through both panes.
+	m = update(m, keyMsg("l"))
+	m = update(m, specialKeyMsg(tea.KeyTab))
+	if m.FocusedPane() != 1 {
+		t.Errorf("dual focus = %d, want 1", m.FocusedPane())
+	}
+	m = update(m, specialKeyMsg(tea.KeyTab))
+	if m.FocusedPane() != 0 {
+		t.Errorf("dual focus wrap = %d, want 0", m.FocusedPane())
+	}
+	m = update(m, specialKeyMsg(tea.KeyShiftTab))
+	if m.FocusedPane() != 1 {
+		t.Errorf("dual focus back = %d, want 1", m.FocusedPane())
+	}
+}
+
+func TestPagesClamp(t *testing.T) {
+	m := update(newTestModel(t), keyMsg("]"))
+	if m.Page() != 2 {
+		t.Errorf("page = %d, want 2", m.Page())
+	}
+	m = update(m, keyMsg("["))
+	if m.Page() != 1 {
+		t.Errorf("page = %d, want 1", m.Page())
+	}
+
+	// Ten screens on one pane: ten pages, then the page sticks.
+	for range 12 {
+		m = update(m, keyMsg("]"))
+	}
+	if m.Page() != 10 {
+		t.Errorf("page = %d, want 10", m.Page())
+	}
+
+	// A bigger layout has fewer pages: the page is clamped down.
+	m = update(m, keyMsg("l")) // dual: 5 pages
+	if m.Page() != 5 {
+		t.Errorf("page = %d, want 5 after the layout change", m.Page())
+	}
+	m = update(m, keyMsg("l")) // quad: 3 pages
+	if m.Page() != 3 {
+		t.Errorf("page = %d, want 3 after the layout change", m.Page())
+	}
+}
+
+func TestLayoutCycleResetsFocus(t *testing.T) {
+	m := update(newTestModel(t), keyMsg("l"), keyMsg("l")) // quad
+	for range 3 {
+		m = update(m, specialKeyMsg(tea.KeyTab))
+	}
+	if m.FocusedPane() != 3 {
+		t.Fatalf("quad focus = %d, want 3", m.FocusedPane())
+	}
+	m = update(m, keyMsg("l")) // back to a single pane
+	if m.FocusedPane() != 0 {
+		t.Errorf("focus = %d, want 0 after the layout shrank", m.FocusedPane())
+	}
+}
+
+func TestSettingsModalOpenClose(t *testing.T) {
+	m := update(newTestModel(t), keyMsg("s"))
+	if !m.ModalOpen() {
+		t.Fatal("the modal did not open")
+	}
+	m = update(m, specialKeyMsg(tea.KeyEsc))
+	if m.ModalOpen() {
+		t.Error("the modal did not close")
+	}
+}
+
+func TestSettingsModalCyclesItem(t *testing.T) {
+	m := update(newTestModel(t), keyMsg("s"))
+	// Move to the first bar item row: cpu starts in the left section.
+	m = update(m, specialKeyMsg(tea.KeyDown), specialKeyMsg(tea.KeyEnter))
+	if got := m.Settings().Bar.Placement(config.ItemCPU); got != config.SectionCenter {
+		t.Errorf("cpu placement = %d, want center after the first enter", got)
+	}
+
+	// Enter walks on: right, then off, and wraps back to left.
+	m = update(m,
+		specialKeyMsg(tea.KeyEnter),
+		specialKeyMsg(tea.KeyEnter),
+		specialKeyMsg(tea.KeyEnter),
+	)
+	if got := m.Settings().Bar.Placement(config.ItemCPU); got != config.SectionLeft {
+		t.Errorf("cpu placement = %d, want left after the wrap", got)
+	}
+
+	// The arrows cycle too: left goes back to none, right returns.
+	m = update(m, specialKeyMsg(tea.KeyLeft))
+	if got := m.Settings().Bar.Placement(config.ItemCPU); got != config.SectionNone {
+		t.Errorf("cpu placement = %d, want none after the left key", got)
+	}
+	m = update(m, specialKeyMsg(tea.KeyRight))
+	if got := m.Settings().Bar.Placement(config.ItemCPU); got != config.SectionLeft {
+		t.Errorf("cpu placement = %d, want left after the right key", got)
+	}
+}
+
+func TestSettingsModalChangesLayout(t *testing.T) {
+	m := update(newTestModel(t), keyMsg("s"))
+	m = update(m, keyMsg("l"))
+	if m.Settings().Layout != config.LayoutDual {
+		t.Errorf("layout = %q, want dual", m.Settings().Layout)
+	}
+	if !m.ModalOpen() {
+		t.Error("the modal should stay open")
+	}
+}
+
+func TestQuit(t *testing.T) {
+	m := newTestModel(t)
+
+	// q suspends the app instead of closing it.
+	if _, cmd := m.Update(keyMsg("q")); cmd == nil {
+		t.Fatal("q should suspend the app")
+	} else if _, ok := cmd().(tea.QuitMsg); ok {
+		t.Error("q should suspend, not quit")
+	}
+
+	// shift+q closes the app fully.
+	if _, cmd := m.Update(keyMsg("Q")); cmd == nil {
+		t.Fatal("shift+q should quit")
+	} else if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Error("shift+q should return a quit message")
+	}
+
+	// ctrl+c works with the modal open too.
+	m = update(m, keyMsg("s"))
+	if _, cmd := m.Update(specialKeyMsg(tea.KeyCtrlC)); cmd == nil {
+		t.Error("ctrl+c should quit with an open modal")
+	}
+}
+
+func TestSaveCommandWritesFile(t *testing.T) {
+	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	m := New(config.Default(), store, screens.NewRow(screens.Deps{Run: errRunner{}}), errRunner{})
+
+	next, cmd := m.Update(keyMsg("l"))
+	if cmd == nil {
+		t.Fatal("a layout change should save the settings")
+	}
+	m = next.(Model)
+	msg := cmd()
+	if err := msg.(saveSettingsMsg).err; err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	m = update(m, msg)
+	if m.saveErr != "" {
+		t.Errorf("save error kept after a good save: %q", m.saveErr)
+	}
+
+	got, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Layout != config.LayoutDual {
+		t.Errorf("stored layout = %q, want dual", got.Layout)
+	}
+}
+
+// scriptRunner replays canned output per command, for bar reads.
+type scriptRunner struct {
+	cues map[string]string
+}
+
+func (s scriptRunner) Run(_ context.Context, name string, args ...string) (string, error) {
+	key := strings.TrimSpace(name + " " + strings.Join(args, " "))
+	out, ok := s.cues[key]
+	if !ok {
+		return "", errors.New("no canned output for " + key)
+	}
+	return out, nil
+}
+
+// barScriptCues holds one round of canned system output for a bar read.
+func barScriptCues() map[string]string {
+	return map[string]string{
+		"cat /proc/stat":    "cpu  100 20 80 780 20 0 0 0 0 0\n",
+		"cat /proc/meminfo": "MemTotal: 10000000 kB\nMemAvailable: 6000000 kB\n",
+		"cat /proc/loadavg": "0.52 0.58 0.59 1/321 12345\n",
+		"cat /proc/uptime":  "93672 352383\n",
+		"cat /proc/net/dev": " eth0: 1000000 2000 0 0 0 0 0 0 500000 1800 0 0 0 0 0 0\n",
+		"df -P /":           "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/vda1 41152812 29035124 9950564 75% /\n",
+		"who":               "alice pts/0 2026-11-22 10:00 (10.0.0.5)\n",
+	}
+}
+
+func TestTickStartsBarRead(t *testing.T) {
+	m := update(newTestModel(t), tea.WindowSizeMsg{Width: 100, Height: 30})
+	if m.metricsPending {
+		t.Fatal("no read should run before the first tick")
+	}
+	m = update(m, tickMsg{at: time.Now()})
+	if !m.metricsPending {
+		t.Fatal("the tick did not start a bar read")
+	}
+	if cmd := m.collectMetrics(); cmd != nil {
+		t.Error("a second read started before the first returned")
+	}
+
+	// The read returns: the next tick may read again.
+	m = update(m, metricsMsg{err: errors.New("read failed")})
+	if m.metricsPending {
+		t.Error("the flag did not clear when the read returned")
+	}
+	if cmd := m.collectMetrics(); cmd == nil {
+		t.Error("no new read after the previous one returned")
+	}
+}
+
+func TestMetricsMsgStoresValues(t *testing.T) {
+	m := update(newTestModel(t),
+		tea.WindowSizeMsg{Width: 100, Height: 30},
+		tickMsg{at: time.Date(2026, 11, 22, 14, 3, 22, 0, time.UTC)},
+	)
+	good := sys.Metrics{
+		CPU: 12, RAM: 41, Disk: 71,
+		NetDown: 1024 * 1024, NetUp: 2048,
+		Procs: 187,
+	}
+	m = update(m, metricsMsg{metrics: good})
+	view := m.View()
+	for _, want := range []string{"CPU 12%", "RAM 41%", "Disk 71%", "14:03:22", "Net ↓1M ↑2K", "Procs 187"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("the bar lost %q: %q", want, view)
+		}
+	}
+
+	// A failed read keeps the last good values.
+	m = update(m, metricsMsg{err: errors.New("read failed")})
+	if m.metrics != good {
+		t.Errorf("a failed read replaced the values: %+v", m.metrics)
+	}
+}
+
+func TestCollectMetricsReadsSystem(t *testing.T) {
+	run := scriptRunner{cues: barScriptCues()}
+	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	m := New(config.Default(), store, screens.NewRow(screens.Deps{Run: errRunner{}}), run)
+
+	cmd := m.collectMetrics()
+	if cmd == nil {
+		t.Fatal("the first read should start")
+	}
+	msg, ok := cmd().(metricsMsg)
+	if !ok {
+		t.Fatalf("the read produced %T, want metricsMsg", msg)
+	}
+	if msg.err != nil {
+		t.Fatalf("read: %v", msg.err)
+	}
+	if msg.metrics.RAM != 40 || msg.metrics.Disk != 75 || msg.metrics.Users != 1 {
+		t.Errorf("first read values = %+v", msg.metrics)
+	}
+	if msg.metrics.CPU != sys.MetricsUnknown {
+		t.Errorf("first read cpu = %v, want unknown", msg.metrics.CPU)
+	}
+}
+
+// markerMsg marks the screen that received a routed command result.
+type markerMsg struct{}
+
+// recordingScreen is a fake screen that records what the root sends.
+type recordingScreen struct {
+	title   string
+	inputs  []screens.Input
+	ticks   int
+	started bool
+	marker  bool
+}
+
+func (r *recordingScreen) Title() string { return r.title }
+
+func (r *recordingScreen) Init() screens.Cmd {
+	r.started = true
+	return func() screens.Msg { return markerMsg{} }
+}
+
+func (r *recordingScreen) Update(msg screens.Msg) (screens.Screen, screens.Cmd) {
+	switch msg := msg.(type) {
+	case screens.Input:
+		r.inputs = append(r.inputs, msg)
+		if msg.Kind == screens.InputSelect {
+			return r, func() screens.Msg { return markerMsg{} }
+		}
+	case screens.Tick:
+		r.ticks++
+	case markerMsg:
+		r.marker = true
+	}
+	return r, nil
+}
+
+func (r *recordingScreen) View(width, height int) view.Frame {
+	return view.New(view.Text("recording body"))
+}
+
+func newRecordingModel(t *testing.T) (Model, *recordingScreen) {
+	t.Helper()
+	rec := &recordingScreen{title: "Rec"}
+	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	return New(config.Default(), store, []screens.Screen{rec}, errRunner{}), rec
+}
+
+func TestScreensStartWhenVisible(t *testing.T) {
+	m, rec := newRecordingModel(t)
+	next, cmd := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = next.(Model)
+	if !rec.started {
+		t.Error("the visible screen did not start")
+	}
+	msg := cmd()
+	routed, ok := msg.(screenMsg)
+	if !ok || routed.screen != 0 {
+		t.Fatalf("the start produced %T, want a screenMsg for screen 0", msg)
+	}
+	m = update(m, msg)
+	if !rec.marker {
+		t.Error("the started screen did not receive its first message")
+	}
+}
+
+func TestInputsGoToFocusedScreen(t *testing.T) {
+	m, rec := newRecordingModel(t)
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// Grid keys stay with the grid and do not reach the screen.
+	m = update(m, keyMsg("["))
+	if len(rec.inputs) != 0 {
+		t.Errorf("a page key reached the screen: %v", rec.inputs)
+	}
+	m = update(m, specialKeyMsg(tea.KeyRight))
+	if m.Page() != 1 {
+		t.Error("the right key should not switch pages anymore")
+	}
+	if len(rec.inputs) != 1 || rec.inputs[0].Kind != screens.InputRight {
+		t.Errorf("inputs = %v, want one InputRight", rec.inputs)
+	}
+
+	m = update(m,
+		specialKeyMsg(tea.KeyDown),
+		specialKeyMsg(tea.KeyEnter),
+		keyMsg("r"),
+	)
+	want := []screens.Input{
+		{Kind: screens.InputRight},
+		{Kind: screens.InputDown},
+		{Kind: screens.InputSelect},
+		{Kind: screens.InputRefresh},
+	}
+	if !reflect.DeepEqual(rec.inputs, want) {
+		t.Errorf("inputs = %v, want %v", rec.inputs, want)
+	}
+}
+
+func TestScreenCommandRoutesBack(t *testing.T) {
+	m, rec := newRecordingModel(t)
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	next, cmd := m.Update(specialKeyMsg(tea.KeyEnter))
+	if cmd == nil {
+		t.Fatal("enter should produce the screen command")
+	}
+	msg := cmd()
+	routed, ok := msg.(screenMsg)
+	if !ok {
+		t.Fatalf("the command produced %T, want screenMsg", msg)
+	}
+	if routed.screen != 0 {
+		t.Errorf("routed to screen %d, want 0", routed.screen)
+	}
+	m = update(next.(Model), msg)
+	if !rec.marker {
+		t.Error("the routed message did not reach the screen")
+	}
+}
+
+func TestTickReachesScreen(t *testing.T) {
+	m, rec := newRecordingModel(t)
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	next, cmd := m.Update(tickMsg{at: time.Now()})
+	if cmd == nil {
+		t.Error("the tick should continue")
+	}
+	m = next.(Model)
+	if rec.ticks != 1 {
+		t.Errorf("ticks = %d, want 1", rec.ticks)
+	}
+}
+
+func TestViewFillsScreen(t *testing.T) {
+	m := update(newTestModel(t), tea.WindowSizeMsg{Width: 100, Height: 30})
+	if got := lipgloss.Width(m.View()); got != 100 {
+		t.Errorf("view width = %d, want 100", got)
+	}
+	if got := lipgloss.Height(m.View()); got != 30 {
+		t.Errorf("view height = %d, want 30", got)
+	}
+
+	// With an open modal the view keeps its size.
+	m = update(m, keyMsg("s"))
+	if got := lipgloss.Height(m.View()); got != 30 {
+		t.Errorf("view height with modal = %d, want 30", got)
+	}
+	if got := lipgloss.Width(m.View()); got != 100 {
+		t.Errorf("view width with modal = %d, want 100", got)
+	}
+}
+
+func TestViewShowsUsersScreen(t *testing.T) {
+	m := update(newTestModel(t), tea.WindowSizeMsg{Width: 100, Height: 30})
+	for range 4 {
+		m = update(m, keyMsg("]"))
+	}
+	view := m.View()
+	if !strings.Contains(view, "5. Users") {
+		t.Error("the users screen is not in the view")
+	}
+	if !strings.Contains(view, "Loading users") {
+		t.Errorf("the users screen does not show its loading state: %q", view)
+	}
+}
+
+func TestViewTooSmall(t *testing.T) {
+	m := update(newTestModel(t), tea.WindowSizeMsg{Width: 40, Height: 10})
+	view := m.View()
+	if lipgloss.Height(view) != 10 {
+		t.Errorf("view height = %d, want 10", lipgloss.Height(view))
+	}
+	if !strings.Contains(view, "Terminal too small") {
+		t.Errorf("view does not show the size hint: %q", view)
+	}
+}
