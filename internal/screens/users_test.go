@@ -24,7 +24,7 @@ func TestNewRow(t *testing.T) {
 	row := NewRow(Deps{Run: errRunner{}})
 	wantTitles := []string{
 		"Security checklist", "SSH logins", "Security updates", "Open ports",
-		"Users", "fail2ban", "systemd", "journalctl", "Traffic", "CPU / RAM / disk",
+		"Users", "fail2ban", "journalctl",
 	}
 	if len(row) != len(wantTitles) {
 		t.Fatalf("got %d screens, want %d", len(row), len(wantTitles))
@@ -33,6 +33,9 @@ func TestNewRow(t *testing.T) {
 		if row[i].Title() != want {
 			t.Errorf("screen %d title = %q, want %q", i+1, row[i].Title(), want)
 		}
+	}
+	if _, ok := row[1].(*SSH); !ok {
+		t.Error("screen 2 should be the live SSH logins screen")
 	}
 	if _, ok := row[4].(*Users); !ok {
 		t.Error("screen 5 should be the live users screen")

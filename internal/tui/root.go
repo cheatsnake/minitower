@@ -360,8 +360,8 @@ func (m Model) viewGrid(width, height int) string {
 			continue
 		}
 		screen := m.screens[row[i]]
-		title := fmt.Sprintf("%d. %s", row[i]+1, screen.Title())
-		body := renderFrame(screen.View(rect.W-4, rect.H-3), rect.W-4, rect.H-3)
+		title := screen.Title()
+		body := renderFrame(screen.View(rect.W-4, rect.H-4), rect.W-4, rect.H-4)
 		boxes[i] = paneBox(title, body, rect, focused)
 	}
 	return joinPanes(kind, boxes)

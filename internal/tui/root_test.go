@@ -92,22 +92,22 @@ func TestPagesClamp(t *testing.T) {
 		t.Errorf("page = %d, want 1", m.Page())
 	}
 
-	// Ten screens on one pane: ten pages, then the page sticks.
+	// Seven screens on one pane: seven pages, then the page sticks.
 	for range 12 {
 		m = update(m, keyMsg("]"))
 	}
-	if m.Page() != 10 {
-		t.Errorf("page = %d, want 10", m.Page())
+	if m.Page() != 7 {
+		t.Errorf("page = %d, want 7", m.Page())
 	}
 
 	// A bigger layout has fewer pages: the page is clamped down.
-	m = update(m, keyMsg("l")) // dual: 5 pages
-	if m.Page() != 5 {
-		t.Errorf("page = %d, want 5 after the layout change", m.Page())
+	m = update(m, keyMsg("l")) // dual: 4 pages
+	if m.Page() != 4 {
+		t.Errorf("page = %d, want 4 after the layout change", m.Page())
 	}
-	m = update(m, keyMsg("l")) // quad: 3 pages
-	if m.Page() != 3 {
-		t.Errorf("page = %d, want 3 after the layout change", m.Page())
+	m = update(m, keyMsg("l")) // quad: 2 pages
+	if m.Page() != 2 {
+		t.Errorf("page = %d, want 2 after the layout change", m.Page())
 	}
 }
 
@@ -210,10 +210,14 @@ func TestSaveCommandWritesFile(t *testing.T) {
 	}
 	m = next.(Model)
 	msg := cmd()
-	if err := msg.(saveSettingsMsg).err; err != nil {
+	save, ok := findSaveSettingsMsg(msg)
+	if !ok {
+		t.Fatalf("the layout change produced %T, want a settings save", msg)
+	}
+	if err := save.err; err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	m = update(m, msg)
+	m = update(m, save)
 	if m.saveErr != "" {
 		t.Errorf("save error kept after a good save: %q", m.saveErr)
 	}
@@ -225,6 +229,26 @@ func TestSaveCommandWritesFile(t *testing.T) {
 	if got.Layout != config.LayoutDual {
 		t.Errorf("stored layout = %q, want dual", got.Layout)
 	}
+}
+
+// findSaveSettingsMsg picks the settings save result out of a command
+// result. A layout change also starts the screens that just became
+// visible, so the save may arrive inside a batch.
+func findSaveSettingsMsg(msg tea.Msg) (saveSettingsMsg, bool) {
+	switch msg := msg.(type) {
+	case saveSettingsMsg:
+		return msg, true
+	case tea.BatchMsg:
+		for _, cmd := range msg {
+			if cmd == nil {
+				continue
+			}
+			if save, ok := findSaveSettingsMsg(cmd()); ok {
+				return save, true
+			}
+		}
+	}
+	return saveSettingsMsg{}, false
 }
 
 // scriptRunner replays canned output per command, for bar reads.
@@ -482,7 +506,7 @@ func TestViewShowsUsersScreen(t *testing.T) {
 		m = update(m, keyMsg("]"))
 	}
 	view := m.View()
-	if !strings.Contains(view, "5. Users") {
+	if !strings.Contains(view, "Users") {
 		t.Error("the users screen is not in the view")
 	}
 	if !strings.Contains(view, "Loading users") {

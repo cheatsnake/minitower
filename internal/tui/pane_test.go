@@ -15,7 +15,7 @@ func TestPaneBoxExactSize(t *testing.T) {
 	}
 	for _, rect := range cases {
 		for _, focused := range []bool{true, false} {
-			box := paneBox("1. Screen title", "body text", rect, focused)
+			box := paneBox("Screen title", "body text", rect, focused)
 			if got := lipgloss.Width(box); got != rect.W {
 				t.Errorf("rect %v focused=%v: width %d, want %d", rect, focused, got, rect.W)
 			}

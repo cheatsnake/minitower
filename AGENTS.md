@@ -15,8 +15,7 @@ simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
   RAM, disk, uptime, load, sessions, net rates, and process count; the
   clock comes from the interface tick.
 - Next: the remaining live monitors (SSH logins, updates, ports,
-  fail2ban, systemd, journalctl, traffic, CPU/RAM/disk), then the
-  security checklist (`internal/checks`) with guided fix execution.
+  fail2ban, journalctl), then the security checklist (`internal/checks`) with guided fix execution.
 
 ## Commands
 
@@ -56,16 +55,16 @@ Dependencies point one way only:
 
 ### Packages
 
-| Package            | Role                                                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `cmd/minitower`    | Entry point. Calls `app.Run()`, exit code on error.                                                                                                          |
-| `internal/app`     | Wiring only: settings store → one `sys.NewOSRunner()` shared by `screens.NewRow(screens.Deps{Run})` and `tui.New(settings, store, row, run)` → `tea.NewProgram`. |
-| `internal/config`  | `Settings` + defaults + `Normalize` repair + atomic JSON store at `~/.config/minitower/config.json` (XDG aware; empty path disables storage).                |
-| `internal/pkg`     | Reusable helpers, one subpackage per domain. `textutil` holds the text width helpers (`Pad`, `RuneLen`) and `HumanBytes` for rates; a helper subpackage imports nothing from this module. |
-| `internal/view`    | Neutral render model: `Style` (semantic), `Span`, `Line`, `Frame` + constructors. Imports nothing.                                                           |
-| `internal/screens` | Screen state machines. Flat package, one file per screen. Contracts in `screen.go`: `Screen`, `Msg`, `Cmd`, `Input`, `Tick`. `row.go` builds the screen row. |
+| Package            | Role                                                                                                                                                                                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cmd/minitower`    | Entry point. Calls `app.Run()`, exit code on error.                                                                                                                                                                                                             |
+| `internal/app`     | Wiring only: settings store → one `sys.NewOSRunner()` shared by `screens.NewRow(screens.Deps{Run})` and `tui.New(settings, store, row, run)` → `tea.NewProgram`.                                                                                                |
+| `internal/config`  | `Settings` + defaults + `Normalize` repair + atomic JSON store at `~/.config/minitower/config.json` (XDG aware; empty path disables storage).                                                                                                                   |
+| `internal/pkg`     | Reusable helpers, one subpackage per domain. `textutil` holds the text width helpers (`Pad`, `RuneLen`) and `HumanBytes` for rates; a helper subpackage imports nothing from this module.                                                                       |
+| `internal/view`    | Neutral render model: `Style` (semantic), `Span`, `Line`, `Frame` + constructors. Imports nothing.                                                                                                                                                              |
+| `internal/screens` | Screen state machines. Flat package, one file per screen. Contracts in `screen.go`: `Screen`, `Msg`, `Cmd`, `Input`, `Tick`. `row.go` builds the screen row.                                                                                                    |
 | `internal/sys`     | All system reads. `Runner` interface; `OSRunner` wraps `os/exec` with a 5s timeout. Collectors call commands through a `Runner`; parsers are pure functions. `Sampler` reads the status bar metrics (CPU, RAM, disk, uptime, load, sessions, net rates, procs). |
-| `internal/tui`     | Root model, pane grid, status bar with live values (`sys.Sampler` on the 1s tick), settings modal, key translation, `view.Frame` renderer, 1s clock, message routing.                                        |
+| `internal/tui`     | Root model, pane grid, status bar with live values (`sys.Sampler` on the 1s tick), settings modal, key translation, `view.Frame` renderer, 1s clock, message routing.                                                                                           |
 
 ### Runtime data flow
 
@@ -80,8 +79,7 @@ Dependencies point one way only:
   values, and the rates need a baseline, so they are unknown on the
   first read and the bar shows the item placeholders.
 - Grid keys are consumed by the root: `tab`/`shift+tab` focus,
-  `[`/`]` pages, `l` layout cycle, `s` settings, `q` suspends (the app
-  stays in the background; `fg` returns), `Q`/`ctrl+c` close the app.
+  `[`/`]` pages, `l` layout cycle, `s` settings, `q`/`ctrl+c` close the app.
   Everything else is translated by `translateInput` and delivered to the
   focused screen as neutral `screens.Input`.
 
@@ -95,16 +93,7 @@ Dependencies point one way only:
 | `r`                               | refresh the focused screen         |
 | `l`                               | cycle the layout (1 → 2 → 4 panes) |
 | `s`                               | open settings (`esc`/`q` closes)   |
-| `q`                               | put the app in the background      |
-| `Q` / `ctrl+c`                    | close the app                      |
-
-The `q` key suspends the app the way `ctrl+z` does: the process stays
-alive as a background job, and `fg` brings it back. While the app is in
-the background, the OS stops the process, so collection pauses; on
-return the screens reload on the next tick, because their refresh
-times are past due. The stop itself is kernel-enforced:
-`app.installStopShim` answers every SIGTSTP with SIGSTOP, because the
-Go runtime swallows an unheard SIGTSTP and `tea.Suspend` would hang.
+| `q` / `ctrl+c`                    | close the app                      |
 
 ## Code Style
 
@@ -153,7 +142,7 @@ Go runtime swallows an unheard SIGTSTP and `tea.Suspend` would hang.
   repairs unknown layouts/items. Never block startup on settings I/O.
 - Collector errors become screen state (rendered), never panics.
 - Keep the screen row order fixed: checklist, SSH logins, updates,
-  ports, Users, fail2ban, systemd, journalctl, Traffic, CPU/RAM/disk.
+  ports, Users, fail2ban, journalctl.
 
 ## Testing rules
 

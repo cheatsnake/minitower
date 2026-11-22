@@ -1,13 +1,16 @@
 package tui
 
 import (
+	"strings"
+
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/cheatsnake/minitower/internal/config"
 )
 
 // paneBox renders a pane frame around the body of a screen. The first
-// body line is the pane title. The box fills the rectangle exactly:
+// body line is the pane title, and a border line under it separates
+// the title from the body. The box fills the rectangle exactly:
 // W cells wide, H cells tall.
 func paneBox(title, body string, rect Rect, focused bool) string {
 	frame := stylePane
@@ -20,7 +23,12 @@ func paneBox(title, body string, rect Rect, focused bool) string {
 		if focused {
 			titleStyle = styleAccent
 		}
-		content = titleStyle.Render(title) + "\n" + body
+		rule := stylePaneRule
+		if focused {
+			rule = stylePaneRuleFoc
+		}
+		content = titleStyle.Render(title) + "\n" +
+			rule.Render(strings.Repeat("─", rect.W-4)) + "\n" + body
 	}
 	return frame.
 		Width(rect.W - 2).

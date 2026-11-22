@@ -11,7 +11,7 @@ type Deps struct {
 	Run sys.Runner
 }
 
-// NewRow returns the ten screens of the screen row, in order.
+// NewRow returns the seven screens of the screen row, in order.
 func NewRow(deps Deps) []Screen {
 	soon := view.Faint("(live data arrives in a later phase)")
 	return []Screen{
@@ -36,12 +36,7 @@ func NewRow(deps Deps) []Screen {
 			view.Row(),
 			soon,
 		),
-		NewPlaceholder("SSH logins",
-			view.Text("This screen shows the latest successful logins via SSH."),
-			view.Text("Check this list often. A login that you do not know is a warning sign."),
-			view.Row(),
-			soon,
-		),
+		NewSSH(deps.Run),
 		NewPlaceholder("Security updates",
 			view.Text("This screen shows packages that wait for a restart (needrestart)."),
 			view.Text("It also shows if the system needs a reboot."),
@@ -63,25 +58,9 @@ func NewRow(deps Deps) []Screen {
 			view.Row(),
 			soon,
 		),
-		NewPlaceholder("systemd",
-			view.Text("This screen lists the running services with their status."),
-			view.Text("Open a service to see its logs. Restart it or stop it from there."),
-			view.Row(),
-			soon,
-		),
 		NewPlaceholder("journalctl",
 			view.Text("This screen shows the last important system logs."),
 			view.Text("Read it when something looks wrong."),
-			view.Row(),
-			soon,
-		),
-		NewPlaceholder("Traffic",
-			view.Text("This screen shows the network traffic since the app was opened."),
-			view.Row(),
-			soon,
-		),
-		NewPlaceholder("CPU / RAM / disk",
-			view.Text("This screen shows CPU, RAM and disk use since the app was opened."),
 			view.Row(),
 			soon,
 		),

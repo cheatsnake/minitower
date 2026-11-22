@@ -29,6 +29,9 @@ var (
 	stylePaneFocus = stylePane.
 			BorderForeground(lipgloss.Color(colorBorderFoc))
 
+	stylePaneRule    = lipgloss.NewStyle().Foreground(lipgloss.Color(colorBorder))
+	stylePaneRuleFoc = stylePaneRule.Foreground(lipgloss.Color(colorBorderFoc))
+
 	styleTitle    = lipgloss.NewStyle().Foreground(lipgloss.Color(colorTitle)).Bold(true)
 	styleText     = lipgloss.NewStyle().Foreground(lipgloss.Color(colorText))
 	styleFaint    = lipgloss.NewStyle().Foreground(lipgloss.Color(colorFaint))
