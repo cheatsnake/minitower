@@ -179,18 +179,26 @@ func TestSettingsModalChangesLayout(t *testing.T) {
 func TestQuit(t *testing.T) {
 	m := newTestModel(t)
 
-	// q suspends the app instead of closing it.
+	// q closes the app.
 	if _, cmd := m.Update(keyMsg("q")); cmd == nil {
-		t.Fatal("q should suspend the app")
-	} else if _, ok := cmd().(tea.QuitMsg); ok {
-		t.Error("q should suspend, not quit")
+		t.Fatal("q should quit the app")
+	} else if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Error("q should return a quit message")
 	}
 
-	// shift+q closes the app fully.
-	if _, cmd := m.Update(keyMsg("Q")); cmd == nil {
-		t.Fatal("shift+q should quit")
-	} else if _, ok := cmd().(tea.QuitMsg); !ok {
-		t.Error("shift+q should return a quit message")
+	// Q does not quit: without the shift, the letter goes to the
+	// focused screen like any other rune.
+	m, rec := newRecordingModel(t)
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	next, cmd := m.Update(keyMsg("Q"))
+	m = next.(Model)
+	if cmd != nil {
+		if _, ok := cmd().(tea.QuitMsg); ok {
+			t.Error("Q should not quit the app")
+		}
+	}
+	if len(rec.inputs) != 1 || rec.inputs[0].Kind != screens.InputRune {
+		t.Errorf("Q input = %v, want one InputRune", rec.inputs)
 	}
 
 	// ctrl+c works with the modal open too.

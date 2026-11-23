@@ -9,6 +9,9 @@ import (
 type Deps struct {
 	// Run executes system commands.
 	Run sys.Runner
+	// EOL resolves distro support end days. A nil EOL leaves the
+	// support end unknown: the screen then shows no warning.
+	EOL sys.EOLResolver
 }
 
 // NewRow returns the seven screens of the screen row, in order.
@@ -37,13 +40,7 @@ func NewRow(deps Deps) []Screen {
 			soon,
 		),
 		NewSSH(deps.Run),
-		NewPlaceholder("Security updates",
-			view.Text("This screen shows packages that wait for a restart (needrestart)."),
-			view.Text("It also shows if the system needs a reboot."),
-			view.Text("And it shows the end of support date of this distro version."),
-			view.Row(),
-			soon,
-		),
+		NewSystem(deps.Run, deps.EOL),
 		NewPlaceholder("Open ports",
 			view.Text("This screen lists the open ports of this system (ss -tulpn)."),
 			view.Text("It also shows the firewall status."),

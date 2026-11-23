@@ -6,13 +6,12 @@ import (
 	"github.com/cheatsnake/minitower/internal/screens"
 )
 
-// Key bindings. The grid keys suspend or close the app, and move the
-// focus, the pages and the layout. The screen keys go to the focused
-// screen. The modal keys work while the settings window is open.
+// Key bindings. The grid keys close the app, and move the focus, the
+// pages and the layout. The screen keys go to the focused screen. The
+// modal keys work while the settings window is open.
 const (
-	keyForceQuit   = "ctrl+c" // always closes the app fully
-	keySuspend     = "q"      // puts the app in the background; fg returns
-	keyFullQuit    = "Q"      // closes the app fully
+	keyForceQuit   = "ctrl+c" // closes the app
+	keyQuit        = "q"      // closes the app
 	keySettings    = "s"
 	keyLayoutCycle = "l"
 	keyNextPage    = "]"

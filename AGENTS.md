@@ -14,8 +14,14 @@ simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
 - Phase 3 (done): live status-bar values — `sys.Sampler` reads CPU,
   RAM, disk, uptime, load, sessions, net rates, and process count; the
   clock comes from the interface tick.
-- Next: the remaining live monitors (SSH logins, updates, ports,
-  fail2ban, journalctl), then the security checklist (`internal/checks`) with guided fix execution.
+- Phase 4 (done): live **SSH logins** and **System & packages**
+  screens — SSH server state and newest logins from the journal;
+  distro identity and support end (endoflife.date API behind the
+  `pkg/cache` file cache), restart state (`needrestart -b` with a
+  flag-file/kernel fallback), and pending upgrades
+  (`apt list --upgradable`).
+- Next: the remaining live monitors (ports, fail2ban, journalctl),
+  then the security checklist (`internal/checks`) with guided fix execution.
 
 ## Commands
 
@@ -58,12 +64,12 @@ Dependencies point one way only:
 | Package            | Role                                                                                                                                                                                                                                                            |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cmd/minitower`    | Entry point. Calls `app.Run()`, exit code on error.                                                                                                                                                                                                             |
-| `internal/app`     | Wiring only: settings store → one `sys.NewOSRunner()` shared by `screens.NewRow(screens.Deps{Run})` and `tui.New(settings, store, row, run)` → `tea.NewProgram`.                                                                                                |
+| `internal/app`     | Wiring only: settings store → one `sys.NewOSRunner()` shared by `screens.NewRow(screens.Deps{Run, EOL})` and `tui.New(settings, store, row, run)` → `tea.NewProgram`; `newEOLSource` builds the endoflife.date fetcher with its cache.                                        |
 | `internal/config`  | `Settings` + defaults + `Normalize` repair + atomic JSON store at `~/.config/minitower/config.json` (XDG aware; empty path disables storage).                                                                                                                   |
-| `internal/pkg`     | Reusable helpers, one subpackage per domain. `textutil` holds the text width helpers (`Pad`, `RuneLen`) and `HumanBytes` for rates; a helper subpackage imports nothing from this module.                                                                       |
+| `internal/pkg`     | Reusable helpers, one subpackage per domain. `textutil` holds the text width helpers (`Pad`, `RuneLen`) and `HumanBytes` for rates; `fileutil` writes files atomically; `cache` keeps fetched values in one JSON file with their fetch time. A helper subpackage imports nothing outside `internal/pkg`, so every layer may use it. |
 | `internal/view`    | Neutral render model: `Style` (semantic), `Span`, `Line`, `Frame` + constructors. Imports nothing.                                                                                                                                                              |
 | `internal/screens` | Screen state machines. Flat package, one file per screen. Contracts in `screen.go`: `Screen`, `Msg`, `Cmd`, `Input`, `Tick`. `row.go` builds the screen row.                                                                                                    |
-| `internal/sys`     | All system reads. `Runner` interface; `OSRunner` wraps `os/exec` with a 5s timeout. Collectors call commands through a `Runner`; parsers are pure functions. `Sampler` reads the status bar metrics (CPU, RAM, disk, uptime, load, sessions, net rates, procs). |
+| `internal/sys`     | All system reads. `Runner` interface; `OSRunner` wraps `os/exec` with a 5s timeout. `Fetcher` interface; `OSFetcher` wraps `net/http` with a 5s timeout. Collectors call commands through a `Runner` and web pages through a `Fetcher`; parsers are pure functions. `EOLSource` resolves support ends from endoflife.date through the `pkg/cache` file cache (a stale page answers when the fetch fails). `Sampler` reads the status bar metrics (CPU, RAM, disk, uptime, load, sessions, net rates, procs). |
 | `internal/tui`     | Root model, pane grid, status bar with live values (`sys.Sampler` on the 1s tick), settings modal, key translation, `view.Frame` renderer, 1s clock, message routing.                                                                                           |
 
 ### Runtime data flow
@@ -111,16 +117,18 @@ Dependencies point one way only:
 ## Project conventions
 
 - Reusable helpers live under `internal/pkg`, one subpackage per
-  domain (`textutil` today). A helper subpackage imports nothing from
-  this module, so every layer may use it. Do not leave a
-  domain-neutral helper inside a feature package — move it there.
+  domain (`textutil`, `fileutil`, `cache`). A helper subpackage
+  imports nothing outside `internal/pkg`, so every layer may use it.
+  Do not leave a domain-neutral helper inside a feature package —
+  move it there.
 - Screens are pointer-based models: `Update(msg) (Screen, Cmd)` mutates
   in place and returns the same pointer. No goroutines inside screens —
   effects are `Cmd func() Msg`, executed and routed by the root.
-- Every system read goes through an injected `sys.Runner`. Never call
-  `os/exec` from screens or collectors. Parsers (`ParsePasswd`, ...) are
-  pure functions tested against fixture strings; broken input lines are
-  skipped, never fatal.
+- Every local command read goes through an injected `sys.Runner`,
+  every web read through an injected `sys.Fetcher`. Never call
+  `os/exec` or `net/http` from screens or collectors. Parsers
+  (`ParsePasswd`, ...) are pure functions tested against fixture
+  strings; broken input lines are skipped, never fatal.
 - Screen views produce `view.Frame` lines of plain text. The tui
   renderer truncates lines to the pane width and caps the line count.
   Keep rows short; never emit ANSI from screens. Tables are the
@@ -141,8 +149,8 @@ Dependencies point one way only:
   rename). A missing or broken file falls back to defaults; `Normalize`
   repairs unknown layouts/items. Never block startup on settings I/O.
 - Collector errors become screen state (rendered), never panics.
-- Keep the screen row order fixed: checklist, SSH logins, updates,
-  ports, Users, fail2ban, journalctl.
+- Keep the screen row order fixed: checklist, SSH logins, system &
+  packages, ports, Users, fail2ban, journalctl.
 
 ## Testing rules
 

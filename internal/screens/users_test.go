@@ -23,7 +23,7 @@ func (errRunner) Run(context.Context, string, ...string) (string, error) {
 func TestNewRow(t *testing.T) {
 	row := NewRow(Deps{Run: errRunner{}})
 	wantTitles := []string{
-		"Security checklist", "SSH logins", "Security updates", "Open ports",
+		"Security checklist", "SSH logins", "System & packages", "Open ports",
 		"Users", "fail2ban", "journalctl",
 	}
 	if len(row) != len(wantTitles) {
@@ -36,6 +36,9 @@ func TestNewRow(t *testing.T) {
 	}
 	if _, ok := row[1].(*SSH); !ok {
 		t.Error("screen 2 should be the live SSH logins screen")
+	}
+	if _, ok := row[2].(*System); !ok {
+		t.Error("screen 3 should be the live System & packages screen")
 	}
 	if _, ok := row[4].(*Users); !ok {
 		t.Error("screen 5 should be the live users screen")

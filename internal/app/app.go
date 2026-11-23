@@ -5,12 +5,13 @@ package app
 import (
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
+	"path/filepath"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/cheatsnake/minitower/internal/config"
+	"github.com/cheatsnake/minitower/internal/pkg/cache"
 	"github.com/cheatsnake/minitower/internal/screens"
 	"github.com/cheatsnake/minitower/internal/sys"
 	"github.com/cheatsnake/minitower/internal/tui"
@@ -19,33 +20,27 @@ import (
 // Run builds the dependency graph and starts the interface.
 // It returns an error when the interface fails to start.
 func Run() error {
-	installStopShim()
-
 	store, settings := loadSettings()
 
 	run := sys.NewOSRunner()
-	row := screens.NewRow(screens.Deps{Run: run})
+	row := screens.NewRow(screens.Deps{Run: run, EOL: newEOLSource()})
 	program := tea.NewProgram(tui.New(settings, store, row, run), tea.WithAltScreen())
 	_, err := program.Run()
 	return err
 }
 
-// installStopShim makes a stop request stop the process for real.
-//
-// tea.Suspend works by sending SIGTSTP to its process group and waiting
-// for SIGCONT. The Go runtime swallows SIGTSTP when no code listens for
-// it, so the process would never stop and the app would hang in the
-// background. The shim listens for SIGTSTP and answers with SIGSTOP,
-// which the kernel always enforces. fg sends SIGCONT, which resumes
-// the app as usual.
-func installStopShim() {
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTSTP)
-	go func() {
-		for range sig {
-			_ = syscall.Kill(0, syscall.SIGSTOP)
-		}
-	}()
+// newEOLSource returns the support-end source: the endoflife.date
+// API behind a file cache, so the app asks the network at most once
+// per cache life per distro. The cache sits next to the settings
+// file; when that path cannot be found, the cache is disabled and
+// every load fetches again.
+func newEOLSource() sys.EOLSource {
+	cachePath := ""
+	if path, err := config.DefaultPath(); err == nil {
+		cachePath = filepath.Join(filepath.Dir(path), "eol.json")
+	}
+	fetch := sys.NewOSFetcher(5 * time.Second)
+	return sys.NewEOLSource(fetch, cache.New(cachePath))
 }
 
 // loadSettings returns the store and the settings loaded from it.

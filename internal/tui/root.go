@@ -135,8 +135,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// handleKey routes a key press: close or suspend, grid navigation, or
-// screen input.
+// handleKey routes a key press: close, grid navigation, or screen
+// input.
 func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == keyForceQuit {
 		return m, tea.Quit
@@ -145,11 +145,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleModalKey(msg.String())
 	}
 	switch msg.String() {
-	case keySuspend:
-		// q keeps the app alive in the background: fg brings it back,
-		// and the visible screens refresh on the next tick after that.
-		return m, tea.Suspend
-	case keyFullQuit:
+	case keyQuit:
 		return m, tea.Quit
 	case keyNextPane:
 		m.focus = (m.focus + 1) % m.panes()
