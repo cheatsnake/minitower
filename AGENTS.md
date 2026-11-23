@@ -19,7 +19,10 @@ simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
   distro identity and support end (endoflife.date API behind the
   `pkg/cache` file cache), restart state (`needrestart -b` with a
   flag-file/kernel fallback), and pending upgrades
-  (`apt list --upgradable`).
+  (`apt list --upgradable`). The system screen lists packages and
+  services in collapsible sections and runs guided upgrades and
+  service restarts from the list. Every action opens a command window
+  that shows the command and its output live.
 - Next: the remaining live monitors (ports, fail2ban, journalctl),
   then the security checklist (`internal/checks`) with guided fix execution.
 
@@ -64,13 +67,13 @@ Dependencies point one way only:
 | Package            | Role                                                                                                                                                                                                                                                            |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cmd/minitower`    | Entry point. Calls `app.Run()`, exit code on error.                                                                                                                                                                                                             |
-| `internal/app`     | Wiring only: settings store → one `sys.NewOSRunner()` shared by `screens.NewRow(screens.Deps{Run, EOL})` and `tui.New(settings, store, row, run)` → `tea.NewProgram`; `newEOLSource` builds the endoflife.date fetcher with its cache.                                        |
+| `internal/app`     | Wiring only: settings store → `sys.NewOSRunner()` for reads and `sys.NewActionRunner()` for changes, shared by `screens.NewRow(screens.Deps{Run, Act, EOL})` and `tui.New(settings, store, row, run)` → `tea.NewProgram`; `newEOLSource` builds the endoflife.date fetcher with its cache. |
 | `internal/config`  | `Settings` + defaults + `Normalize` repair + atomic JSON store at `~/.config/minitower/config.json` (XDG aware; empty path disables storage).                                                                                                                   |
 | `internal/pkg`     | Reusable helpers, one subpackage per domain. `textutil` holds the text width helpers (`Pad`, `RuneLen`) and `HumanBytes` for rates; `fileutil` writes files atomically; `cache` keeps fetched values in one JSON file with their fetch time. A helper subpackage imports nothing outside `internal/pkg`, so every layer may use it. |
 | `internal/view`    | Neutral render model: `Style` (semantic), `Span`, `Line`, `Frame` + constructors. Imports nothing.                                                                                                                                                              |
-| `internal/screens` | Screen state machines. Flat package, one file per screen. Contracts in `screen.go`: `Screen`, `Msg`, `Cmd`, `Input`, `Tick`. `row.go` builds the screen row.                                                                                                    |
-| `internal/sys`     | All system reads. `Runner` interface; `OSRunner` wraps `os/exec` with a 5s timeout. `Fetcher` interface; `OSFetcher` wraps `net/http` with a 5s timeout. Collectors call commands through a `Runner` and web pages through a `Fetcher`; parsers are pure functions. `EOLSource` resolves support ends from endoflife.date through the `pkg/cache` file cache (a stale page answers when the fetch fails). `Sampler` reads the status bar metrics (CPU, RAM, disk, uptime, load, sessions, net rates, procs). |
-| `internal/tui`     | Root model, pane grid, status bar with live values (`sys.Sampler` on the 1s tick), settings modal, key translation, `view.Frame` renderer, 1s clock, message routing.                                                                                           |
+| `internal/screens` | Screen state machines. Flat package, one file per screen. Contracts in `screen.go`: `Screen`, `Msg`, `Cmd`, `Input`, `Tick`. `action.go` holds the shared command window state (`actionRun`, `ActionView`, `ActionState`) that screens with actions embed. `row.go` builds the screen row.                        |
+| `internal/sys`     | All system reads. `Runner` interface; `OSRunner` wraps `os/exec` with a 5s timeout (`NewOSRunner`) or a 10min timeout with stderr kept (`NewActionRunner`). `Streamer` interface + `OSRunner.Stream` report command output line by line; `sys.StartAction` runs an action in a goroutine and streams `ActionEvent`s over a channel. Pure builders `UpgradeCommand`/`RestartCommand` hold the action argv. `Fetcher` interface; `OSFetcher` wraps `net/http` with a 5s timeout. Collectors call commands through a `Runner` and web pages through a `Fetcher`; parsers are pure functions. `EOLSource` resolves support ends from endoflife.date through the `pkg/cache` file cache (a stale page answers when the fetch fails). `Sampler` reads the status bar metrics (CPU, RAM, disk, uptime, load, sessions, net rates, procs). |
+| `internal/tui`     | Root model, pane grid, status bar with live values (`sys.Sampler` on the 1s tick), settings modal, command window (`actionmodal.go`), key translation, `view.Frame` renderer, 1s clock, message routing.                                                                                           |
 
 ### Runtime data flow
 
@@ -88,6 +91,13 @@ Dependencies point one way only:
   `[`/`]` pages, `l` layout cycle, `s` settings, `q`/`ctrl+c` close the app.
   Everything else is translated by `translateInput` and delivered to the
   focused screen as neutral `screens.Input`.
+- A screen with an action reports `ActionView()` (optional interface,
+  like `Busy()`). The root checks the focused screen, draws the command
+  window over the whole view, and gives the keys to that window: enter
+  and esc become `InputSelect`/`InputBack` for the owning screen, the
+  arrows scroll the output, and everything else waits. A pending window
+  runs the command on enter; a running command ignores keys (`ctrl+c`
+  still quits); a finished window stays until enter/esc closes it.
 
 ### Key bindings
 
@@ -100,6 +110,18 @@ Dependencies point one way only:
 | `l`                               | cycle the layout (1 → 2 → 4 panes) |
 | `s`                               | open settings (`esc`/`q` closes)   |
 | `q` / `ctrl+c`                    | close the app                      |
+
+On the **System & packages** screen the section labels are rows: `↑`/`↓`
+walk them, `→` opens a section, `←`/`esc` closes it, and `enter` opens
+the command window for the whole section. Inside an open section,
+`enter` opens it for the single row.
+
+The **command window** shows the exact command and its output as it
+arrives. `enter` runs the pending command or closes a finished one,
+`esc` (and `q`) closes a pending or finished one, and `↑`/`↓` scroll
+the output. While the command runs the window ignores keys; `q` waits
+until the command ends, while `ctrl+c` always closes the app. A failed
+command shows its last printed line.
 
 ## Code Style
 
@@ -129,6 +151,19 @@ Dependencies point one way only:
   `os/exec` or `net/http` from screens or collectors. Parsers
   (`ParsePasswd`, ...) are pure functions tested against fixture
   strings; broken input lines are skipped, never fatal.
+- Commands that change the system run through the injected action
+  `sys.Streamer` (`Deps.Act`, built by `sys.NewActionRunner`): long
+  timeout, stderr kept, noninteractive. The argv comes from a pure
+  builder (`sys.UpgradeCommand`, `sys.RestartCommand`); the screen
+  opens an `ActionView` window with it, and `sys.StartAction` streams
+  the output line by line. A screen with an action embeds `actionRun`
+  (`internal/screens/action.go`), reports `Busy() bool` and
+  `ActionView() (ActionView, bool)`, shows a busy line while the
+  command runs, ignores keys meanwhile, keeps the failure reason (last
+  printed line), and reloads the data when the command ends. The root
+  keeps the app open while a screen reports busy (`q` waits, `ctrl+c`
+  still quits). The security checklist reuses the same window for its
+  guided fixes.
 - Screen views produce `view.Frame` lines of plain text. The tui
   renderer truncates lines to the pane width and caps the line count.
   Keep rows short; never emit ANSI from screens. Tables are the
@@ -136,7 +171,10 @@ Dependencies point one way only:
   two-cell gap, and word wrap inside columns when the pane is narrow.
   Long tables scroll: `layoutTable` with `scrollTable` keeps the cursor
   row visible; the screen owns the row offset, and View is the only
-  place that adjusts it (only View knows the pane height).
+  place that adjusts it (only View knows the pane height). A screen
+  that stacks several lists (System & packages) may scroll the whole
+  frame instead: it keeps a `scroll` line offset, and View moves the
+  window only when the cursor row leaves it.
 - Every screen renders explicit states: loading (faint), error
   (critical + "Press r to try again."), empty, and data.
 - User-facing text is simple English: short sentences, plain words, no
@@ -159,7 +197,8 @@ Dependencies point one way only:
   parsers against fixture strings; test the tui root with fake screens
   and geometry assertions.
 - Use fake runners (`fakeRunner`, `errRunner`) instead of real commands.
-  The only real-exec test is the small `OSRunner` smoke with `echo`.
+  The only real-exec tests are the small `OSRunner` smokes with `echo`
+  and `printf`.
 - Never write to the real `~/.config` in tests: use `t.TempDir()` or an
   empty store path.
 - `internal/tui` invariants are guarded by tests and must stay true:
@@ -194,5 +233,8 @@ Dependencies point one way only:
   `Detect(ctx, sys.Runner) (Finding, error)`.
 - Register it in the explicit `checks.All` slice — no `init()` magic.
 - Test `Detect` with a fake `Runner` replaying fixture output.
+- Guided fixes embed `actionRun` exactly like the System & packages
+  screen: the command runs through the action `sys.Streamer`, and the
+  command window shows the command and its output live.
 - The checklist screen sorts open issues: critical first, then
   warnings, then solved issues (dim) at the bottom.

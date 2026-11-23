@@ -23,7 +23,8 @@ func Run() error {
 	store, settings := loadSettings()
 
 	run := sys.NewOSRunner()
-	row := screens.NewRow(screens.Deps{Run: run, EOL: newEOLSource()})
+	act := sys.NewActionRunner()
+	row := screens.NewRow(screens.Deps{Run: run, Act: act, EOL: newEOLSource()})
 	program := tea.NewProgram(tui.New(settings, store, row, run), tea.WithAltScreen())
 	_, err := program.Run()
 	return err

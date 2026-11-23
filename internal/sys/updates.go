@@ -8,6 +8,7 @@ import (
 // PackageUpdate is one package that waits for an upgrade.
 type PackageUpdate struct {
 	Name     string
+	From     string // the version that runs now, when known
 	Version  string // the new version
 	Security bool   // the upgrade closes a security hole
 }
@@ -54,5 +55,25 @@ func parseUpgradableLine(line string) (PackageUpdate, bool) {
 			security = true
 		}
 	}
-	return PackageUpdate{Name: name, Version: fields[1], Security: security}, true
+	return PackageUpdate{
+		Name:     name,
+		From:     installedVersion(line),
+		Version:  fields[1],
+		Security: security,
+	}, true
+}
+
+// installedVersion returns the version a package upgrades from: the
+// value of the "[upgradable from: ...]" tail. A missing tail gives an
+// empty version, never a broken line.
+func installedVersion(line string) string {
+	_, tail, ok := strings.Cut(line, "[upgradable from:")
+	if !ok {
+		return ""
+	}
+	from, _, ok := strings.Cut(tail, "]")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(from)
 }

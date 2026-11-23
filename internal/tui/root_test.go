@@ -208,6 +208,180 @@ func TestQuit(t *testing.T) {
 	}
 }
 
+// busyRecordingScreen is a recordingScreen that reports a running
+// action.
+type busyRecordingScreen struct {
+	recordingScreen
+	busy bool
+}
+
+// Busy implements the root's busy-screen check.
+func (b *busyRecordingScreen) Busy() bool { return b.busy }
+
+func TestQuitWaitsForRunningActions(t *testing.T) {
+	busy := &busyRecordingScreen{title: "Busy", busy: true}
+	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	m := New(config.Default(), store, []screens.Screen{busy}, errRunner{})
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// q waits while the action runs.
+	if _, cmd := m.Update(keyMsg("q")); cmd != nil {
+		if _, ok := cmd().(tea.QuitMsg); ok {
+			t.Error("q should not quit while a screen runs an action")
+		}
+	}
+
+	// ctrl+c forces the app closed.
+	if _, cmd := m.Update(specialKeyMsg(tea.KeyCtrlC)); cmd == nil {
+		t.Fatal("ctrl+c should quit even while an action runs")
+	} else if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Error("ctrl+c should return a quit message")
+	}
+
+	// Once the action ends, q closes the app again.
+	busy.busy = false
+	if _, cmd := m.Update(keyMsg("q")); cmd == nil {
+		t.Fatal("q should quit after the action ends")
+	} else if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Error("q should return a quit message after the action ends")
+	}
+}
+
+// actionRecordingScreen is a recordingScreen with a command window.
+type actionRecordingScreen struct {
+	recordingScreen
+	action screens.ActionView
+	open   bool
+}
+
+// ActionView implements the root's command window check.
+func (a *actionRecordingScreen) ActionView() (screens.ActionView, bool) {
+	return a.action, a.open
+}
+
+// newActionModel returns a root with one screen that shows a command
+// window.
+func newActionModel(t *testing.T, action screens.ActionView) (Model, *actionRecordingScreen) {
+	t.Helper()
+	act := &actionRecordingScreen{
+		recordingScreen: recordingScreen{title: "Act"},
+		action:          action,
+		open:            true,
+	}
+	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	return New(config.Default(), store, []screens.Screen{act}, errRunner{}), act
+}
+
+func TestActionWindowShowsOverView(t *testing.T) {
+	m, _ := newActionModel(t, screens.ActionView{
+		Title:   "Upgrade 2 packages",
+		Command: "apt-get install --yes openssl curl",
+		Output:  []string{"Reading package lists..."},
+		State:   screens.ActionPending,
+	})
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	view := m.View()
+	for _, want := range []string{
+		"Upgrade 2 packages",
+		"$ apt-get install --yes openssl curl",
+		"Reading package lists...",
+		"enter: run",
+		"esc: close",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("window lost %q: %q", want, view)
+		}
+	}
+	if w, h := lipgloss.Width(view), lipgloss.Height(view); w != 100 || h != 30 {
+		t.Errorf("view = %dx%d, want 100x30 with the window open", w, h)
+	}
+}
+
+func TestActionWindowOwnsKeys(t *testing.T) {
+	m, act := newActionModel(t, screens.ActionView{
+		Title:   "Upgrade 2 packages",
+		Command: "apt-get install --yes openssl curl",
+		State:   screens.ActionPending,
+	})
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// Grid keys wait while the window is open.
+	m = update(m, specialKeyMsg(tea.KeyTab), keyMsg("l"), keyMsg("s"), keyMsg("["))
+	if len(act.inputs) != 0 {
+		t.Errorf("a grid key reached the screen: %v", act.inputs)
+	}
+	if m.Settings().Layout != config.LayoutSingle || m.ModalOpen() || m.Page() != 1 {
+		t.Errorf("grid state changed: layout %q, modal %v, page %d",
+			m.Settings().Layout, m.ModalOpen(), m.Page())
+	}
+
+	// The arrows scroll the window, not the screen.
+	m = update(m, specialKeyMsg(tea.KeyUp), specialKeyMsg(tea.KeyDown))
+	if len(act.inputs) != 0 {
+		t.Errorf("an arrow reached the screen: %v", act.inputs)
+	}
+
+	// Enter and esc reach the owning screen.
+	m = update(m, specialKeyMsg(tea.KeyEnter), specialKeyMsg(tea.KeyEsc))
+	want := []screens.Input{{Kind: screens.InputSelect}, {Kind: screens.InputBack}}
+	if !reflect.DeepEqual(act.inputs, want) {
+		t.Errorf("inputs = %v, want %v", act.inputs, want)
+	}
+}
+
+func TestActionWindowQDoesNotQuit(t *testing.T) {
+	m, act := newActionModel(t, screens.ActionView{
+		Title:   "Upgrade 2 packages",
+		Command: "apt-get install --yes openssl curl",
+		State:   screens.ActionRunning,
+	})
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	next, cmd := m.Update(keyMsg("q"))
+	m = next.(Model)
+	if cmd != nil {
+		if _, ok := cmd().(tea.QuitMsg); ok {
+			t.Error("q must not quit a running command")
+		}
+	}
+	if len(act.inputs) != 1 || act.inputs[0].Kind != screens.InputBack {
+		t.Errorf("q should reach the screen as a cancel: %v", act.inputs)
+	}
+}
+
+func TestActionWindowCloseRestoresKeys(t *testing.T) {
+	output := make([]string, 60)
+	for i := range output {
+		output[i] = "line"
+	}
+	m, act := newActionModel(t, screens.ActionView{
+		Title:   "Upgrade 2 packages",
+		Command: "apt-get install --yes openssl curl",
+		Output:  output,
+		State:   screens.ActionRunning,
+	})
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// Scrolling up moves the window.
+	m = update(m, specialKeyMsg(tea.KeyUp))
+	if m.actionScroll != 1 {
+		t.Fatalf("scroll = %d, want 1", m.actionScroll)
+	}
+
+	// The screen closes its window on enter: the scroll resets and the
+	// grid takes the keys back.
+	act.open = false
+	m = update(m, specialKeyMsg(tea.KeyEnter))
+	if m.actionScroll != 0 {
+		t.Errorf("scroll = %d, want a reset after the window closes", m.actionScroll)
+	}
+	m = update(m, keyMsg("s"))
+	if !m.ModalOpen() {
+		t.Error("settings should open once the window is gone")
+	}
+}
+
 func TestSaveCommandWritesFile(t *testing.T) {
 	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
 	m := New(config.Default(), store, screens.NewRow(screens.Deps{Run: errRunner{}}), errRunner{})

@@ -7,8 +7,14 @@ import (
 
 // Deps carries the environment that screens use.
 type Deps struct {
-	// Run executes system commands.
+	// Run executes system commands that read state.
 	Run sys.Runner
+	// Act executes commands that change the system, such as package
+	// upgrades and service restarts. Such commands run far longer
+	// than reads, so the app gives them their own runner. Their
+	// output streams into the command window of a screen. A nil Act
+	// reuses Run when it can stream.
+	Act sys.Streamer
 	// EOL resolves distro support end days. A nil EOL leaves the
 	// support end unknown: the screen then shows no warning.
 	EOL sys.EOLResolver
@@ -40,7 +46,7 @@ func NewRow(deps Deps) []Screen {
 			soon,
 		),
 		NewSSH(deps.Run),
-		NewSystem(deps.Run, deps.EOL),
+		NewSystem(deps.Run, deps.Act, deps.EOL),
 		NewPlaceholder("Open ports",
 			view.Text("This screen lists the open ports of this system (ss -tulpn)."),
 			view.Text("It also shows the firewall status."),

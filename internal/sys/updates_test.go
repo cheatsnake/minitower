@@ -22,6 +22,9 @@ func TestParseUpgradable(t *testing.T) {
 	if updates[0].Name != "bash" || updates[0].Version != "5.2-3+b1" || updates[0].Security {
 		t.Errorf("bash = %+v", updates[0])
 	}
+	if updates[0].From != "5.2-3" {
+		t.Errorf("bash from = %q, want the installed version", updates[0].From)
+	}
 	if !updates[1].Security {
 		t.Errorf("libssl3 = %+v, a stable-security pocket is a security one", updates[1])
 	}
@@ -31,6 +34,9 @@ func TestParseUpgradable(t *testing.T) {
 	}
 	if updates[3].Security {
 		t.Errorf("curl = %+v, a plain update is not a security one", updates[3])
+	}
+	if updates[3].From != "8.5.0-2ubuntu1" {
+		t.Errorf("curl from = %q", updates[3].From)
 	}
 }
 

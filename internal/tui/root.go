@@ -50,6 +50,8 @@ type Model struct {
 	modal     settingsModal
 	modalOpen bool
 	saveErr   string // last settings save error, shown in the modal
+
+	actionScroll int // lines the command window scrolled up from the tail
 }
 
 // New returns the root model for the given screen row. The runner
@@ -144,8 +146,19 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.modalOpen {
 		return m.handleModalKey(msg.String())
 	}
+	if action, owner, ok := m.actionWindow(); ok {
+		return m.handleActionKey(msg, action, owner)
+	}
+	// No command window: a scroll left by the last one means nothing.
+	m.actionScroll = 0
 	switch msg.String() {
 	case keyQuit:
+		// A running action owns the app: quitting in the middle of an
+		// upgrade could leave the package manager half done. ctrl+c
+		// still closes it.
+		if m.anyBusy() {
+			return m, nil
+		}
 		return m, tea.Quit
 	case keyNextPane:
 		m.focus = (m.focus + 1) % m.panes()
@@ -223,6 +236,67 @@ func (m Model) withBarCycleBack(item config.BarItem) (tea.Model, tea.Cmd) {
 	return m, SaveSettingsCmd(m.store, m.settings)
 }
 
+// handleActionKey handles keys while a command window is open. The
+// window owns the keys: enter runs the command or closes the window,
+// esc (and q) close it, the arrows scroll the output, and every other
+// key waits. A running command ignores enter and esc inside the
+// screen, so the app cannot quit in the middle of an upgrade.
+func (m Model) handleActionKey(msg tea.KeyMsg, action screens.ActionView, owner int) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case keyScreenSelect, keyScreenSelect2:
+		return m.sendActionKey(owner, screens.Input{Kind: screens.InputSelect})
+	case keyScreenBack, keyQuit:
+		return m.sendActionKey(owner, screens.Input{Kind: screens.InputBack})
+	case keyScreenUp:
+		limit := max(len(action.Output)-actionOutputRows(action, m.width, m.height), 0)
+		m.actionScroll = min(m.actionScroll+1, limit)
+	case keyScreenDown:
+		m.actionScroll = max(m.actionScroll-1, 0)
+	}
+	return m, nil
+}
+
+// sendActionKey forwards a key to the screen that owns the command
+// window and resets the scroll when the window closes.
+func (m Model) sendActionKey(owner int, input screens.Input) (tea.Model, tea.Cmd) {
+	next, cmd := m.sendInput(owner, input)
+	if _, _, ok := next.actionWindow(); !ok {
+		next.actionScroll = 0
+	}
+	return next, cmd
+}
+
+// actionViewer is a screen with a command window: a pending action, a
+// running command, or its result.
+type actionViewer interface {
+	ActionView() (screens.ActionView, bool)
+}
+
+// actionWindow returns the command window of the focused screen and
+// its screen index.
+func (m Model) actionWindow() (screens.ActionView, int, bool) {
+	index := m.focusedScreen()
+	if index < 0 {
+		return screens.ActionView{}, 0, false
+	}
+	viewer, ok := m.screens[index].(actionViewer)
+	if !ok {
+		return screens.ActionView{}, 0, false
+	}
+	action, open := viewer.ActionView()
+	return action, index, open
+}
+
+// focusedScreen returns the screen row index of the focused pane, or
+// -1 when the pane is empty.
+func (m Model) focusedScreen() int {
+	row := PageRow(len(m.screens), m.panes(), m.page)
+	if m.focus < 0 || m.focus >= len(row) {
+		return -1
+	}
+	return row[m.focus]
+}
+
 // forwardInput translates a key press and sends it to the focused
 // screen.
 func (m Model) forwardInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -230,11 +304,16 @@ func (m Model) forwardInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	row := PageRow(len(m.screens), m.panes(), m.page)
-	index := row[m.focus]
+	index := m.focusedScreen()
 	if index < 0 {
 		return m, nil
 	}
+	return m.sendInput(index, input)
+}
+
+// sendInput delivers one input event to a screen and wraps its
+// command for the screen.
+func (m Model) sendInput(index int, input screens.Input) (Model, tea.Cmd) {
 	next, cmd := m.screens[index].Update(input)
 	m.screens[index] = next
 	return m, screenCmd(index, cmd)
@@ -313,6 +392,23 @@ func (m Model) Page() int { return m.page }
 // FocusedPane returns the index of the focused pane slot.
 func (m Model) FocusedPane() int { return m.focus }
 
+// busyScreen is a screen with a running action.
+type busyScreen interface {
+	Busy() bool
+}
+
+// anyBusy reports whether any screen runs an action. The app stays
+// open while one runs: quitting in the middle of an upgrade could
+// leave the package manager half done.
+func (m Model) anyBusy() bool {
+	for _, screen := range m.screens {
+		if busy, ok := screen.(busyScreen); ok && busy.Busy() {
+			return true
+		}
+	}
+	return false
+}
+
 // ModalOpen reports whether the settings window is open.
 func (m Model) ModalOpen() bool { return m.modalOpen }
 
@@ -338,6 +434,9 @@ func (m Model) View() string {
 	view = styleBase.Width(m.width).Height(m.height).Render(view)
 	if m.modalOpen {
 		view = m.viewModal(view)
+	}
+	if action, _, ok := m.actionWindow(); ok {
+		view = m.viewActionModal(view, action)
 	}
 	return view
 }
@@ -377,6 +476,14 @@ func (m Model) viewModal(base string) string {
 	top := (m.height - lipgloss.Height(box)) / 2
 	left := (m.width - lipgloss.Width(box)) / 2
 	return Overlay(base, box, top, left)
+}
+
+// viewActionModal draws the command window over the rendered view.
+func (m Model) viewActionModal(base string, action screens.ActionView) string {
+	box := renderActionModal(action, m.actionScroll, m.width, m.height)
+	top := (m.height - lipgloss.Height(box)) / 2
+	left := (m.width - lipgloss.Width(box)) / 2
+	return Overlay(base, box, max(top, 0), max(left, 0))
 }
 
 // viewTooSmall renders the hint shown below the minimum size.
