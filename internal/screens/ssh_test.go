@@ -201,13 +201,13 @@ func TestSSHTableView(t *testing.T) {
 		}
 	}
 
-	// The cursor row shows the accent mark, and its user cell uses the
-	// accent style.
-	if frame.Lines[1][0].Text != "▸ " || frame.Lines[1][0].Style != view.StyleAccent {
-		t.Errorf("cursor mark = %+v", frame.Lines[1][0])
+	// The cursor row shows no mark: the focused pane paints it as a
+	// selection bar instead.
+	if frame.Lines[1][0].Style != view.StyleText {
+		t.Errorf("cursor mark = %+v, want a plain blank", frame.Lines[1][0])
 	}
-	if frame.Lines[1][3].Style != view.StyleAccent {
-		t.Errorf("cursor user style = %v, want accent", frame.Lines[1][3].Style)
+	if frame.Lines[1][3].Style != view.StyleText {
+		t.Errorf("cursor user style = %v, want text", frame.Lines[1][3].Style)
 	}
 
 	// A password login shows its method in the warning style.
@@ -260,11 +260,11 @@ func TestSSHPasswordHint(t *testing.T) {
 	if !strings.Contains(joined, "Prefer a key") {
 		t.Errorf("view lost the hint: %q", joined)
 	}
-	// The cursor keeps its arrow on a password row: the icon lives in
-	// the method cell now.
+	// The cursor row keeps no mark on a password row either: the
+	// weak-auth icon lives in the method cell.
 	cursorLine := frame.Lines[2]
-	if cursorLine[0].Text != "▸ " || cursorLine[0].Style != view.StyleAccent {
-		t.Errorf("cursor mark on password row = %+v", cursorLine[0])
+	if cursorLine[0].Style != view.StyleText {
+		t.Errorf("cursor mark on password row = %+v, want a plain blank", cursorLine[0])
 	}
 	if got := strings.TrimSpace(cursorLine[5].Text); got != "△ password" {
 		t.Errorf("password method = %q, want the warning icon", got)
@@ -337,10 +337,15 @@ func TestSSHSelectionBar(t *testing.T) {
 		logins: []sys.SSHLogin{{User: "alice", Method: sshMethodPassword}},
 	})
 
-	// Without the focus the cursor row keeps its accent mark.
+	// Without the focus the table shows no cursor mark at all.
+	s.Update(Focus{On: false})
 	frame := s.View(60, 24)
-	if frame.Lines[1][0].Style != view.StyleAccent {
-		t.Fatalf("unfocused cursor row = %+v", frame.Lines[1][0])
+	for _, line := range frame.Lines {
+		for _, span := range line {
+			if span.Style == view.StyleSelected || span.Style == view.StyleAccent {
+				t.Fatalf("unfocused table shows a cursor mark: %+v", span)
+			}
+		}
 	}
 
 	// The focused pane paints the cursor row as one full-width bar.
@@ -357,9 +362,14 @@ func TestSSHSelectionBar(t *testing.T) {
 		t.Errorf("bar lost the login user: %q", line[0].Text)
 	}
 
-	// The focus leaves: the mark comes back, the bar goes away.
+	// The focus leaves: the bar goes away and the row turns plain.
 	s.Update(Focus{On: false})
-	if frame := s.View(60, 24); frame.Lines[1][0].Style != view.StyleAccent {
-		t.Error("the bar should leave with the focus")
+	frame = s.View(60, 24)
+	for _, line := range frame.Lines {
+		for _, span := range line {
+			if span.Style == view.StyleSelected {
+				t.Fatalf("the bar stayed without the focus: %+v", span)
+			}
+		}
 	}
 }

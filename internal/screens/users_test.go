@@ -295,12 +295,13 @@ func TestUsersTableView(t *testing.T) {
 		}
 	}
 
-	// The cursor row shows the accent mark and the accent name.
-	if frame.Lines[2][0].Text != "▸ " || frame.Lines[2][0].Style != view.StyleAccent {
-		t.Errorf("cursor mark = %+v", frame.Lines[2][0])
+	// Without the focus the table shows no cursor mark at all: the
+	// focused pane paints the cursor row as a selection bar.
+	if frame.Lines[2][0].Text != " " || frame.Lines[2][0].Style != view.StyleText {
+		t.Errorf("cursor mark = %+v, want a plain blank", frame.Lines[2][0])
 	}
-	if frame.Lines[2][1].Style != view.StyleAccent || strings.TrimSpace(frame.Lines[2][1].Text) != "alice" {
-		t.Errorf("cursor name = %+v", frame.Lines[2][1])
+	if frame.Lines[2][1].Style != view.StyleText || strings.TrimSpace(frame.Lines[2][1].Text) != "alice" {
+		t.Errorf("cursor name = %+v, want the plain name", frame.Lines[2][1])
 	}
 }
 
@@ -310,7 +311,7 @@ func TestUsersHidesNoLoginShells(t *testing.T) {
 		{Name: "arch", Shell: "/usr/bin/nologin"},
 		{Name: "sync", Shell: "/bin/false"},
 		{Name: "root", Shell: "/usr/bin/zsh"},
-	}, 0)
+	})
 	for _, row := range rows[:3] {
 		if row.cells[3].text != "" {
 			t.Errorf("shell %q should be blank", row.cells[3].text)
@@ -374,7 +375,7 @@ func TestUsersTableNarrowPane(t *testing.T) {
 	// cells wrap.
 	frame := u.View(30, 24)
 	joined := frameText(frame)
-	for _, want := range []string{"verylo", "nguser", "name", "Alice", "Smith", "ocal/b", "in/fis"} {
+	for _, want := range []string{"verylo", "nguser", "Alice", "Smith", "/usr/lo", "cal/bin", "/fish"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("narrow view lost %q: %q", want, joined)
 		}
@@ -408,10 +409,14 @@ func TestUsersSelectionBar(t *testing.T) {
 	u := NewUsers(errRunner{})
 	u.Update(usersLoaded{users: []sys.User{{Name: "alice", UID: 1000}}})
 
-	// Without the focus the cursor row keeps its accent mark.
+	// Without the focus the table shows no cursor mark at all.
 	frame := u.View(40, 24)
-	if frame.Lines[2][0].Style != view.StyleAccent {
-		t.Fatalf("unfocused cursor row = %+v", frame.Lines[2][0])
+	for _, line := range frame.Lines[2:] {
+		for _, span := range line {
+			if span.Style == view.StyleSelected || span.Style == view.StyleAccent {
+				t.Fatalf("unfocused table shows a cursor mark: %+v", span)
+			}
+		}
 	}
 
 	// The focused pane paints the cursor row as one full-width bar.
@@ -428,9 +433,14 @@ func TestUsersSelectionBar(t *testing.T) {
 		t.Errorf("bar lost the user name: %q", line[0].Text)
 	}
 
-	// The focus leaves: the mark comes back, the bar goes away.
+	// The focus leaves: the bar goes away and the row turns plain.
 	u.Update(Focus{On: false})
-	if frame := u.View(40, 24); frame.Lines[2][0].Style != view.StyleAccent {
-		t.Error("the bar should leave with the focus")
+	frame = u.View(40, 24)
+	for _, line := range frame.Lines[2:] {
+		for _, span := range line {
+			if span.Style == view.StyleSelected {
+				t.Fatalf("the bar stayed without the focus: %+v", span)
+			}
+		}
 	}
 }

@@ -144,17 +144,11 @@ func (u *Users) due(at time.Time) bool {
 	return u.refreshed.IsZero() || at.Sub(u.refreshed) >= usersRefreshEvery
 }
 
-// userTableRows turns the users into table rows. The cursor row shows
-// the accent mark, and its name cell uses the accent style.
-func userTableRows(users []sys.User, cursor int) []tableRow {
+// userTableRows turns the users into table rows. The cursor row gets
+// no mark: the focused pane paints it as a selection bar instead.
+func userTableRows(users []sys.User) []tableRow {
 	rows := make([]tableRow, len(users))
 	for i, user := range users {
-		mark := view.Span{Style: view.StyleText}
-		nameStyle := view.StyleText
-		if i == cursor {
-			mark = view.Span{Text: "▸ ", Style: view.StyleAccent}
-			nameStyle = view.StyleAccent
-		}
 		who := user.RealName
 		if who == "" {
 			who = user.Home // accounts without a real name show their home
@@ -164,9 +158,8 @@ func userTableRows(users []sys.User, cursor int) []tableRow {
 			shell = "" // accounts that cannot log in show no shell
 		}
 		rows[i] = tableRow{
-			mark: mark,
 			cells: []tableCell{
-				{text: user.Name, style: nameStyle},
+				{text: user.Name, style: view.StyleText},
 				{text: strconv.Itoa(user.UID), style: view.StyleFaint},
 				{text: who, style: view.StyleText},
 				{text: shell, style: view.StyleFaint},
@@ -199,7 +192,7 @@ func (u *Users) View(width, height int) view.Frame {
 		)
 	}
 
-	layout := layoutTable(userColumns, userTableRows(tab.users, tab.cursor), width)
+	layout := layoutTable(userColumns, userTableRows(tab.users), width)
 	bodyHeight := height - 1 - layout.header
 	if bodyHeight < 1 {
 		// No room for rows: show only the tab row.

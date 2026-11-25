@@ -86,7 +86,9 @@ Dependencies point one way only:
 - The root owns the pane focus. Every tab/page/layout move re-syncs
   the visible screens with `screens.Focus{On}`; a screen paints its
   cursor row as a full-width bar (`view.StyleSelected`) only while
-  focused, and keeps a small accent mark otherwise.
+  focused. Users and SSH logins keep no cursor mark without the
+  focus; the System screen keeps its small `▸` mark because its
+  cursor walks mixed status rows.
 - The same tick starts one status bar read when the previous one
   returned (`metricsPending` guard). A failed read keeps the last good
   values, and the rates need a baseline, so they are unknown on the

@@ -120,28 +120,22 @@ func (s *SSH) due(at time.Time) bool {
 	return s.refreshed.IsZero() || at.Sub(s.refreshed) >= sshRefreshEvery
 }
 
-// sshTableRows turns the logins into table rows. The cursor row shows
-// the accent mark and the accent user cell. A login made with a
-// password gets the warning icon in front of its method word.
-func sshTableRows(logins []sys.SSHLogin, cursor int, now time.Time) []tableRow {
+// sshTableRows turns the logins into table rows. The cursor row gets
+// no mark: the focused pane paints it as a selection bar instead. A
+// login made with a password gets the warning icon in front of its
+// method word.
+func sshTableRows(logins []sys.SSHLogin, now time.Time) []tableRow {
 	rows := make([]tableRow, len(logins))
 	for i, login := range logins {
-		mark := view.Span{Style: view.StyleText}
-		userStyle := view.StyleText
-		if i == cursor {
-			mark = view.Span{Text: "▸ ", Style: view.StyleAccent}
-			userStyle = view.StyleAccent
-		}
 		method, methodStyle := login.Method, view.StyleFaint
 		if method == sshMethodPassword {
 			method = "△ " + method
 			methodStyle = view.StyleWarning // weak auth is worth a look
 		}
 		rows[i] = tableRow{
-			mark: mark,
 			cells: []tableCell{
 				{text: sshWhenText(login.When, now), style: view.StyleFaint},
-				{text: login.User, style: userStyle},
+				{text: login.User, style: view.StyleText},
 				{text: method, style: methodStyle},
 				{text: login.IP, style: view.StyleText},
 			},
@@ -213,7 +207,7 @@ func (s *SSH) View(width, height int) view.Frame {
 		hintHeight = 1
 	}
 
-	layout := layoutTable(sshColumns, sshTableRows(s.logins, s.cursor, time.Now()), width)
+	layout := layoutTable(sshColumns, sshTableRows(s.logins, time.Now()), width)
 	bodyHeight := height - len(head) - layout.header - hintHeight
 	if bodyHeight < 1 {
 		// No room for rows: show only the pinned lines.
