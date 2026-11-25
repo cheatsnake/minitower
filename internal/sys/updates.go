@@ -2,7 +2,9 @@ package sys
 
 import (
 	"context"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // PackageUpdate is one package that waits for an upgrade.
@@ -76,4 +78,68 @@ func installedVersion(line string) string {
 		return ""
 	}
 	return strings.TrimSpace(from)
+}
+
+// listsStamp is the file apt itself touches after every successful
+// package list update, manual or automatic. Even an update that finds
+// nothing new stamps it, so its file time is the honest age.
+const listsStamp = "/var/lib/apt/periodic/update-success-stamp"
+
+// listsDir holds the downloaded package indexes. Their file times show
+// when the mirror content last changed: the fallback for systems
+// without the stamp. The lock file and the partial downloads are not
+// index files, so they stay out.
+const listsDir = "/var/lib/apt/lists"
+
+// ListsUpdated returns when the package indexes were last refreshed.
+// The stamp covers every completed update; the index file times catch
+// systems without that stamp. When neither can be read, no time is
+// known and the caller shows the age as unknown.
+func ListsUpdated(ctx context.Context, run Runner) (time.Time, bool, error) {
+	// The stamp is optional on small systems: a missing one is not an
+	// error of this read.
+	when, known := time.Time{}, false
+	if out, err := run.Run(ctx, "stat", "-c", "%Y", listsStamp); err == nil {
+		if stamp, ok := ParseEpochs(out); ok && (!known || stamp.After(when)) {
+			when, known = stamp, true
+		}
+	}
+	out, err := run.Run(ctx, "find", listsDir,
+		"-maxdepth", "1", "-type", "f", "!", "-name", "lock",
+		"-printf", "%T@\\n")
+	if err != nil {
+		if known {
+			return when, true, nil // the stamp answered
+		}
+		return time.Time{}, false, err
+	}
+	if newest, ok := ParseEpochs(out); ok && (!known || newest.After(when)) {
+		when, known = newest, true
+	}
+	return when, known, nil
+}
+
+// ParseEpochs reads unix epoch times, one per line: whole seconds from
+// stat, or seconds with a fractional part from find -printf %T@. The
+// newest line wins; broken lines are skipped, never fatal.
+func ParseEpochs(out string) (time.Time, bool) {
+	var newest int64
+	found := false
+	for line := range strings.SplitSeq(out, "\n") {
+		sec, _, _ := strings.Cut(line, ".")
+		if sec == "" {
+			continue // a blank line, or a fraction without a whole part
+		}
+		value, err := strconv.ParseInt(sec, 10, 64)
+		if err != nil {
+			continue
+		}
+		if !found || value > newest {
+			newest, found = value, true
+		}
+	}
+	if !found {
+		return time.Time{}, false
+	}
+	return time.Unix(newest, 0), true
 }

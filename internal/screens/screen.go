@@ -43,6 +43,14 @@ type Tick struct {
 	At time.Time
 }
 
+// Focus reports whether the pane of a screen has the input focus. A
+// screen paints its cursor row as a full-width bar only while its
+// pane is focused; without the focus the cursor keeps its small mark
+// and the bar stays away.
+type Focus struct {
+	On bool
+}
+
 // Screen is one view of the screen row.
 type Screen interface {
 	// Title is shown at the top of the pane.

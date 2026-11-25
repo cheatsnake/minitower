@@ -32,7 +32,8 @@ type SSH struct {
 	logins    []sys.SSHLogin
 	loginsErr error // the login log could not be read
 	cursor    int
-	offset    int // first visible row
+	offset    int  // first visible row
+	focused   bool // the pane of the screen has the input focus
 	loaded    bool
 	refreshed time.Time
 }
@@ -87,6 +88,9 @@ func (s *SSH) Update(msg Msg) (Screen, Cmd) {
 		if s.due(msg.At) {
 			return s, loadSSH(s.run)
 		}
+		return s, nil
+	case Focus:
+		s.focused = msg.On
 		return s, nil
 	case Input:
 		return s.updateInput(msg)
@@ -222,6 +226,11 @@ func (s *SSH) View(width, height int) view.Frame {
 	lines = append(lines, head...)
 	lines = append(lines, layout.lines[:layout.header]...)
 	lines = append(lines, layout.windowLines(first, last)...)
+	if s.focused && s.cursor >= first && s.cursor < last {
+		// A focused pane paints the cursor row as a full-width bar.
+		base := len(head) + layout.header + (layout.starts[s.cursor] - layout.starts[first])
+		selectedLines(lines, base, base+layout.rowHeight(s.cursor)-1, width)
+	}
 	// Blank lines push the hint to the bottom line of the pane.
 	if hint != nil {
 		for range max(height-len(lines)-1, 0) {

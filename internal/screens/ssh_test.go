@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cheatsnake/minitower/internal/pkg/textutil"
 	"github.com/cheatsnake/minitower/internal/sys"
 	"github.com/cheatsnake/minitower/internal/view"
 )
@@ -325,5 +326,40 @@ func TestSSHWhenText(t *testing.T) {
 	}
 	if got := sshWhenText(time.Date(2025, 1, 2, 3, 4, 0, 0, time.UTC), now); got != "2025-01-02" {
 		t.Errorf("old year = %q", got)
+	}
+}
+
+// TestSSHSelectionBar checks the cursor row bar of the logins table.
+func TestSSHSelectionBar(t *testing.T) {
+	s := NewSSH(errRunner{})
+	s.Update(sshLoaded{
+		server: sys.SSHServerPresent,
+		logins: []sys.SSHLogin{{User: "alice", Method: sshMethodPassword}},
+	})
+
+	// Without the focus the cursor row keeps its accent mark.
+	frame := s.View(60, 24)
+	if frame.Lines[1][0].Style != view.StyleAccent {
+		t.Fatalf("unfocused cursor row = %+v", frame.Lines[1][0])
+	}
+
+	// The focused pane paints the cursor row as one full-width bar.
+	s.Update(Focus{On: true})
+	frame = s.View(60, 24)
+	line := frame.Lines[1]
+	if len(line) != 1 || line[0].Style != view.StyleSelected {
+		t.Fatalf("cursor row = %+v, want one selected span", line)
+	}
+	if textutil.RuneLen(line[0].Text) != 60 {
+		t.Errorf("bar = %d cells, want the full pane width", textutil.RuneLen(line[0].Text))
+	}
+	if !strings.Contains(line[0].Text, "alice") {
+		t.Errorf("bar lost the login user: %q", line[0].Text)
+	}
+
+	// The focus leaves: the mark comes back, the bar goes away.
+	s.Update(Focus{On: false})
+	if frame := s.View(60, 24); frame.Lines[1][0].Style != view.StyleAccent {
+		t.Error("the bar should leave with the focus")
 	}
 }

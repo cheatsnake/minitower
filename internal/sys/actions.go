@@ -27,6 +27,13 @@ func RestartCommand(units []string) []string {
 	return append([]string{"systemctl", "restart"}, units...)
 }
 
+// UpdateListsCommand returns the command that refreshes the package
+// indexes. It asks no question, and apt itself stamps the success
+// time, so the age of the lists is honest after the run.
+func UpdateListsCommand() []string {
+	return []string{"apt-get", "update"}
+}
+
 // ActionEvent is one piece of a running action: an output line, or the
 // end of the command with its error.
 type ActionEvent struct {

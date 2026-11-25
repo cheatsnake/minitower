@@ -44,6 +44,8 @@ func styleFor(style view.Style) lipgloss.Style {
 		return styleWarning
 	case view.StyleOK:
 		return styleOk
+	case view.StyleSelected:
+		return styleSelected
 	default:
 		return styleText
 	}

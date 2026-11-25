@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cheatsnake/minitower/internal/pkg/textutil"
 	"github.com/cheatsnake/minitower/internal/sys"
 	"github.com/cheatsnake/minitower/internal/view"
 )
@@ -48,14 +49,25 @@ curl/noble-updates 8.5.0-2ubuntu10 amd64 [upgradable from: 8.5.0-2ubuntu1]
 
 const packageRunCommand = "apt-get install --yes -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold libssl3 curl"
 
-// systemRunner answers every read of the system screen.
+// systemRunner answers every read of the system screen. The package
+// lists come back one hour fresh.
 func systemRunner(needReader, apt string) *stubRunner {
 	return &stubRunner{answers: map[string]stubResult{
 		"cat /etc/os-release":   {out: osReleaseFixture},
 		"needrestart -b":        {out: needReader},
 		"apt list --upgradable": {out: apt},
+		"stat -c %Y /var/lib/apt/periodic/update-success-stamp": {
+			out: fmt.Sprintf("%d\n", time.Now().Unix()-3600),
+		},
+		"find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n": {},
 	}}
 }
+
+// listsCommand is the find command of the lists age read.
+const listsCommand = "find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n"
+
+// listsStampCommand is the stat command of the lists age read.
+const listsStampCommand = "stat -c %Y /var/lib/apt/periodic/update-success-stamp"
 
 // streamStub is a fake action runner: it records every command and
 // replays one canned result.
@@ -103,6 +115,18 @@ func loadedSystem(t *testing.T, needReader, apt string, act sys.Streamer) *Syste
 	s := NewSystem(systemRunner(needReader, apt), act, testEOL())
 	s.Update(s.Init()())
 	return s
+}
+
+// cursorTo walks the cursor down to the first row of a kind.
+func cursorTo(t *testing.T, s *System, kind systemRowKind) {
+	t.Helper()
+	for range 32 {
+		if row, ok := s.focusedRow(); ok && row.kind == kind {
+			return
+		}
+		s.Update(Input{Kind: InputDown})
+	}
+	t.Fatalf("the cursor never reached a %v row", kind)
 }
 
 // openWindow presses enter on the focused row and returns the opened
@@ -216,6 +240,7 @@ func TestSystemCollapsedByDefault(t *testing.T) {
 func TestSystemExpandAndCollapse(t *testing.T) {
 	s := loadedSystem(t, needrestartServicesFixture, aptListFixture, nil)
 
+	cursorTo(t, s, rowPackagesHeader)
 	s.Update(Input{Kind: InputRight})
 	if !s.packagesOpen {
 		t.Fatal("right on the packages header should expand it")
@@ -247,8 +272,8 @@ func TestSystemExpandAndCollapse(t *testing.T) {
 	if s.packagesOpen {
 		t.Error("left should close the package list")
 	}
-	if s.cursor != 0 {
-		t.Errorf("cursor = %d, want the packages header", s.cursor)
+	if row, _ := s.focusedRow(); row.kind != rowPackagesHeader {
+		t.Errorf("focused row = %+v, want the packages header", row)
 	}
 	if strings.Contains(frameText(s.View(80, 24)), "PACKAGE") {
 		t.Error("the closed package list should hide its table")
@@ -278,6 +303,26 @@ func TestSystemExpandAndCollapse(t *testing.T) {
 	if row, _ := s.focusedRow(); row.kind != rowServicesHeader {
 		t.Errorf("focused row = %+v, want the services header", row)
 	}
+
+	// The status rows above the sections have no toggle: left and
+	// right change nothing, and no section closes.
+	for range 4 {
+		if row, _ := s.focusedRow(); row.kind == rowLists {
+			break
+		}
+		s.Update(Input{Kind: InputUp})
+	}
+	if row, _ := s.focusedRow(); row.kind != rowLists {
+		t.Fatalf("focused row = %+v, want the lists row", row)
+	}
+	s.Update(Input{Kind: InputRight})
+	s.Update(Input{Kind: InputLeft})
+	if s.packagesOpen || s.servicesOpen {
+		t.Error("right and left on a status row should touch no section")
+	}
+	if row, _ := s.focusedRow(); row.kind != rowLists {
+		t.Errorf("left on a status row moved the cursor: %+v", row)
+	}
 }
 
 // TestSystemActionWindow checks the window that enter opens: it shows
@@ -285,6 +330,7 @@ func TestSystemExpandAndCollapse(t *testing.T) {
 func TestSystemActionWindow(t *testing.T) {
 	act := &streamStub{lines: []string{"Reading package lists..."}}
 	s := loadedSystem(t, needrestartServicesFixture, aptListFixture, act)
+	cursorTo(t, s, rowPackagesHeader)
 
 	action := openWindow(t, s)
 	if action.State != ActionPending {
@@ -318,7 +364,7 @@ func TestSystemActionWindow(t *testing.T) {
 	if _, ok := s.ActionView(); ok {
 		t.Error("an arrow should close the window")
 	}
-	if s.cursor != 1 {
+	if s.cursor != 3 {
 		t.Errorf("cursor = %d, want the move after the cancel", s.cursor)
 	}
 }
@@ -328,6 +374,7 @@ func TestSystemActionWindow(t *testing.T) {
 func TestSystemRunsPackages(t *testing.T) {
 	act := &streamStub{lines: []string{"Reading package lists...", "Setting up libssl3...", ""}}
 	s := loadedSystem(t, needrestartServicesFixture, aptListFixture, act)
+	cursorTo(t, s, rowPackagesHeader)
 	openWindow(t, s)
 
 	cmd := startWindow(t, s)
@@ -345,7 +392,7 @@ func TestSystemRunsPackages(t *testing.T) {
 	// While the command runs, keys change nothing.
 	s.Update(Input{Kind: InputDown})
 	s.Update(Input{Kind: InputSelect})
-	if s.cursor != 0 {
+	if s.cursor != 2 {
 		t.Errorf("cursor = %d, want it to stay during the run", s.cursor)
 	}
 	if action, ok := s.ActionView(); !ok || action.State != ActionRunning {
@@ -406,6 +453,7 @@ func TestSystemRunsPackages(t *testing.T) {
 func TestSystemRunsSinglePackage(t *testing.T) {
 	act := &streamStub{lines: []string{"Setting up libssl3..."}}
 	s := loadedSystem(t, needrestartServicesFixture, aptListFixture, act)
+	cursorTo(t, s, rowPackagesHeader)
 	s.Update(Input{Kind: InputRight})
 	s.Update(Input{Kind: InputDown}) // first package: libssl3
 
@@ -426,9 +474,12 @@ func TestSystemRunsSinglePackage(t *testing.T) {
 // TestSystemRestartsServices restarts all services, then one alone.
 func TestSystemRestartsServices(t *testing.T) {
 	act := &streamStub{lines: []string{"Restarting ssh.service..."}}
-	s := loadedSystem(t, needrestartServicesFixture, "Listing...\n", act)
 
-	// No packages wait, so the cursor starts on the services header.
+	// No packages wait, so the services header holds the restart-all
+	// action.
+	s := loadedSystem(t, needrestartServicesFixture, "Listing...\n", act)
+	cursorTo(t, s, rowServicesHeader)
+
 	action := openWindow(t, s)
 	if action.Title != "Restart 2 services" {
 		t.Errorf("title = %q", action.Title)
@@ -444,6 +495,7 @@ func TestSystemRestartsServices(t *testing.T) {
 	// One service alone.
 	act.commands = nil
 	s = loadedSystem(t, needrestartServicesFixture, "Listing...\n", act)
+	cursorTo(t, s, rowServicesHeader)
 	s.Update(Input{Kind: InputRight})
 	s.Update(Input{Kind: InputDown}) // first service: ssh.service
 	action = openWindow(t, s)
@@ -467,6 +519,7 @@ func TestSystemActionFailure(t *testing.T) {
 		err:   errors.New("run apt-get: exit status 100"),
 	}
 	s := loadedSystem(t, needrestartServicesFixture, aptListFixture, act)
+	cursorTo(t, s, rowPackagesHeader)
 	openWindow(t, s)
 	runWindow(t, s)
 
@@ -508,6 +561,7 @@ func TestSystemActionFailure(t *testing.T) {
 func TestSystemBusyBlocksTicks(t *testing.T) {
 	act := &streamStub{lines: []string{"working..."}}
 	s := loadedSystem(t, needrestartServicesFixture, aptListFixture, act)
+	cursorTo(t, s, rowPackagesHeader)
 	openWindow(t, s)
 	startWindow(t, s)
 
@@ -519,40 +573,67 @@ func TestSystemBusyBlocksTicks(t *testing.T) {
 	}
 }
 
-// TestSystemEmptySections checks that status lines are not rows.
+// TestSystemEmptySections checks the rows of a system without
+// upgrades: the status lines are rows, but no row has an action.
 func TestSystemEmptySections(t *testing.T) {
 	s := loadedSystem(t, needrestartCleanFixture, "Listing...\n", nil)
-	if _, ok := s.focusedRow(); ok {
-		t.Error("a clean system should leave no cursor row")
+	rows := s.rows()
+	want := []systemRowKind{rowEOL, rowLists, rowPackagesStatus, rowServicesStatus}
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %+v, want %v", rows, want)
 	}
-	for _, in := range []Input{{Kind: InputDown}, {Kind: InputRight}, {Kind: InputSelect}} {
-		s.Update(in)
-		if _, ok := s.ActionView(); ok || s.packagesOpen || s.servicesOpen || s.cursor != 0 {
-			t.Errorf("%+v changed the state of a clean system", in)
+	for i, kind := range want {
+		if rows[i].kind != kind {
+			t.Fatalf("rows = %+v, want %v", rows, want)
 		}
 	}
+	// Only the lists row of a clean system acts: enter opens the
+	// update window, and every other row answers nothing.
+	for i, row := range rows {
+		s.Update(Input{Kind: InputSelect})
+		_, open := s.ActionView()
+		if row.kind == rowLists {
+			if !open {
+				t.Fatalf("enter on the lists row should open the window: %+v", row)
+			}
+			s.Update(Input{Kind: InputBack})
+		} else if open {
+			t.Fatalf("row %d of a clean system should have no action", i)
+		}
+		s.Update(Input{Kind: InputDown})
+	}
+	if s.packagesOpen || s.servicesOpen {
+		t.Error("a clean system should have no section to open")
+	}
 
-	// Empty packages, waiting services: the only row is the service
-	// header.
+	// Empty packages, waiting services: the service header is the
+	// only action row.
 	s = loadedSystem(t, needrestartServicesFixture, "Listing...\n", nil)
-	rows := s.rows()
-	if len(rows) != 1 || rows[0].kind != rowServicesHeader {
-		t.Errorf("rows = %+v, want only the service header", rows)
+	rows = s.rows()
+	if len(rows) != 4 || rows[3].kind != rowServicesHeader {
+		t.Fatalf("rows = %+v, want the services header last", rows)
+	}
+	for i, row := range rows[:3] {
+		if row.kind == rowLists {
+			continue // the lists row keeps its update action
+		}
+		if s.actionFor(row).ready() {
+			t.Errorf("row %d of an empty package list should have no action", i)
+		}
 	}
 	s.Update(Input{Kind: InputDown})
-	if s.cursor != 0 {
-		t.Errorf("cursor = %d, want it to stay on the only row", s.cursor)
+	s.Update(Input{Kind: InputDown})
+	s.Update(Input{Kind: InputDown})
+	s.Update(Input{Kind: InputDown})
+	if row, _ := s.focusedRow(); row.kind != rowServicesHeader {
+		t.Errorf("focused row = %+v, want it to stick at the services header", row)
 	}
 
 	// A list that empties after a reload closes its section again.
 	s = loadedSystem(t, needrestartServicesFixture, aptListFixture, nil)
+	cursorTo(t, s, rowPackagesHeader)
 	s.Update(Input{Kind: InputRight}) // packages open
-	s.Update(Input{Kind: InputDown})
-	s.Update(Input{Kind: InputDown})
-	s.Update(Input{Kind: InputDown}) // past the two packages: service header
-	if row, _ := s.focusedRow(); row.kind != rowServicesHeader {
-		t.Fatalf("focused row = %+v, want the services header", row)
-	}
+	cursorTo(t, s, rowServicesHeader)
 	s.Update(Input{Kind: InputRight}) // services open
 	if !s.packagesOpen || !s.servicesOpen {
 		t.Fatal("both sections should be open for the reload")
@@ -561,17 +642,28 @@ func TestSystemEmptySections(t *testing.T) {
 	if s.packagesOpen || s.servicesOpen {
 		t.Error("an empty list should close its section after a reload")
 	}
-	if len(s.rows()) != 0 {
-		t.Errorf("rows = %+v, want none", s.rows())
+	for _, row := range s.rows() {
+		if row.kind == rowLists {
+			continue // the lists row keeps its update action
+		}
+		if s.actionFor(row).ready() {
+			t.Errorf("row %+v of a clean system should have no action", row)
+		}
 	}
 }
 
-// TestSystemUpdate covers the cursor over sections and the clock.
+// TestSystemUpdate covers the cursor over the rows and the clock.
 func TestSystemUpdate(t *testing.T) {
 	s := loadedSystem(t, needrestartServicesFixture, aptListFixture, nil)
 	rows := s.rows()
-	if len(rows) != 2 || rows[0].kind != rowPackagesHeader || rows[1].kind != rowServicesHeader {
-		t.Fatalf("rows = %+v, want two headers", rows)
+	want := []systemRowKind{rowEOL, rowLists, rowPackagesHeader, rowServicesHeader}
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %+v, want %v", rows, want)
+	}
+	for i, kind := range want {
+		if rows[i].kind != kind {
+			t.Fatalf("rows = %+v, want %v", rows, want)
+		}
 	}
 
 	if _, cmd := s.Update(Input{Kind: InputDown}); cmd != nil {
@@ -581,20 +673,22 @@ func TestSystemUpdate(t *testing.T) {
 		t.Errorf("cursor = %d, want 1", s.cursor)
 	}
 	s.Update(Input{Kind: InputDown})
-	if s.cursor != 1 {
+	s.Update(Input{Kind: InputDown})
+	if s.cursor != 3 {
 		t.Errorf("cursor = %d, want it to stick at the last row", s.cursor)
 	}
 	s.Update(Input{Kind: InputUp})
-	if s.cursor != 0 {
-		t.Errorf("cursor = %d, want 0", s.cursor)
+	s.Update(Input{Kind: InputUp})
+	if s.cursor != 1 {
+		t.Errorf("cursor = %d, want 1", s.cursor)
 	}
 
 	// An open section adds its items behind the cursor movement.
+	cursorTo(t, s, rowPackagesHeader)
 	s.Update(Input{Kind: InputRight})
 	s.Update(Input{Kind: InputDown})
-	s.Update(Input{Kind: InputDown})
-	if s.cursor != 2 {
-		t.Errorf("cursor = %d, want the first package", s.cursor)
+	if row, _ := s.focusedRow(); row.kind != rowPackage || row.item != 0 {
+		t.Errorf("focused row = %+v, want the first package", row)
 	}
 
 	if _, cmd := s.Update(Input{Kind: InputRefresh}); cmd == nil {
@@ -692,8 +786,8 @@ func TestSystemView(t *testing.T) {
 	frame := s.View(80, 24)
 
 	// The head lines: the system, the support end, the reboot
-	// warning with its kernel detail, and the two section headers.
-	// The packages header holds the cursor, so it shows in accent.
+	// warning with its kernel detail, the age of the package lists,
+	// and the two section headers.
 	head := []struct {
 		text  string
 		style view.Style
@@ -702,8 +796,9 @@ func TestSystemView(t *testing.T) {
 		{"Support until 29 May 2031", view.StyleOK},
 		{"System restart needed.", view.StyleWarning},
 		{"installed: 6.1.0-19-amd64", view.StyleFaint},
-		{"running:  6.1.0-18-amd64", view.StyleFaint},
-		{"▸ △ 2 packages can be upgraded (1 security).", view.StyleAccent},
+		{"running:   6.1.0-18-amd64", view.StyleFaint},
+		{"Package lists: refreshed today.", view.StyleOK},
+		{"▸ △ 2 packages can be upgraded (1 security).", view.StyleWarning},
 		{"▸ △ Some services need a restart (2).", view.StyleWarning},
 	}
 	lines := frame.Lines
@@ -727,6 +822,7 @@ func TestSystemView(t *testing.T) {
 	for _, want := range []string{
 		"✓ No restart needed.",
 		"✓ All packages are up to date.",
+		"✓ Package lists: refreshed today.",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("clean view lost %q: %q", want, joined)
@@ -843,6 +939,7 @@ func TestSystemScrollsToCursor(t *testing.T) {
 		info:    sys.OSInfo{ID: "debian", VersionID: "12"},
 		updates: updates,
 	})
+	cursorTo(t, s, rowPackagesHeader)
 	s.Update(Input{Kind: InputRight})
 
 	// A small pane shows the head plus a few rows.
@@ -877,4 +974,184 @@ func spanTexts(line view.Line) []string {
 		texts[i] = span.Text
 	}
 	return texts
+}
+
+// TestSystemListsLine renders the age of the package indexes: fresh
+// ages show the ok mark, a week and more warns, unknown stays quiet.
+func TestSystemListsLine(t *testing.T) {
+	s := &System{}
+	day := 24 * time.Hour
+	now := time.Now()
+
+	// No facts, no warning.
+	s.listsKnown = false
+	if line := s.listsLine(now); line[0].Style != view.StyleFaint {
+		t.Errorf("unknown age = %+v, want a faint line", line)
+	}
+	s.listsErr = errors.New("find failed")
+	if line := s.listsLine(now); line[0].Style != view.StyleFaint {
+		t.Errorf("failed age = %+v, want a faint line", line)
+	}
+
+	// Fresh ages.
+	s.listsErr, s.listsKnown = nil, true
+	s.listsAt = now.Add(-2 * time.Hour)
+	line := s.listsLine(now)
+	if line[0].Text != "✓ " || !strings.Contains(strings.Join(spanTexts(line), ""), "refreshed today") {
+		t.Errorf("today line = %q", strings.Join(spanTexts(line), ""))
+	}
+	s.listsAt = now.Add(-25 * time.Hour)
+	if line := s.listsLine(now); !strings.Contains(strings.Join(spanTexts(line), ""), "refreshed 1 day ago") {
+		t.Errorf("one-day line = %q", strings.Join(spanTexts(line), ""))
+	}
+
+	// The threshold: seven days stay fine, more warn.
+	s.listsAt = now.Add(-7 * day)
+	if line := s.listsLine(now); line[0].Text != "✓ " {
+		t.Errorf("seven-day line = %q, want the ok mark", strings.Join(spanTexts(line), ""))
+	}
+	s.listsAt = now.Add(-(7*day + time.Hour))
+	line = s.listsLine(now)
+	if line[0].Text != "△ " || !strings.Contains(strings.Join(spanTexts(line), ""), "7 days old") {
+		t.Errorf("week-old line = %q, want the warning", strings.Join(spanTexts(line), ""))
+	}
+	s.listsAt = now.Add(-30 * day)
+	if line := s.listsLine(now); !strings.Contains(strings.Join(spanTexts(line), ""), "30 days old") {
+		t.Errorf("month-old line = %q", strings.Join(spanTexts(line), ""))
+	}
+}
+
+// TestSystemListsAction runs an apt update through the command window.
+func TestSystemListsAction(t *testing.T) {
+	act := &streamStub{lines: []string{"Hit:1 http://archive.example/ubuntu resolute InRelease"}}
+	run := systemRunner(needrestartCleanFixture, "Listing...\n")
+	s := NewSystem(run, act, testEOL())
+	s.Update(s.Init()())
+	cursorTo(t, s, rowLists)
+
+	action := openWindow(t, s)
+	if action.State != ActionPending {
+		t.Fatalf("state = %v, want pending", action.State)
+	}
+	if action.Title != "Update the package lists" {
+		t.Errorf("title = %q", action.Title)
+	}
+	if action.Command != "apt-get update" {
+		t.Errorf("command = %q, want apt-get update", action.Command)
+	}
+
+	// The window streams, ends done, and keeps a result note.
+	runWindow(t, s)
+	if !slices.Equal(act.commands, []string{"apt-get update"}) {
+		t.Errorf("commands = %v, want one apt-get update", act.commands)
+	}
+	action, ok := s.ActionView()
+	if !ok || action.State != ActionDone {
+		t.Fatalf("window = %+v, want done", action)
+	}
+	if !slices.Equal(action.Output, act.lines) {
+		t.Errorf("window output = %q, want the streamed lines", action.Output)
+	}
+	joined := frameText(s.View(80, 24))
+	if !strings.Contains(joined, "✓ the package lists updated.") {
+		t.Errorf("the result lost its note: %q", joined)
+	}
+
+	// The reload after the run reads the lists age again.
+	stampReads := 0
+	for _, cmd := range run.commands {
+		if cmd == listsStampCommand {
+			stampReads++
+		}
+	}
+	if stampReads != 2 {
+		t.Errorf("stamp reads = %d, want the load and the reload", stampReads)
+	}
+
+	// A failed update keeps the reason with its own verb.
+	act = &streamStub{err: errors.New("run apt-get: exit status 100")}
+	s = loadedSystem(t, needrestartCleanFixture, "Listing...\n", act)
+	cursorTo(t, s, rowLists)
+	openWindow(t, s)
+	runWindow(t, s)
+	joined = frameText(s.View(80, 24))
+	if !strings.Contains(joined, "Update failed") {
+		t.Errorf("failure view lost its verb: %q", joined)
+	}
+}
+
+// TestSystemSelectionBar checks the full-width bar of the cursor row:
+// it paints only while the pane has the focus, and a wrapped row gets
+// the bar on every line.
+func TestSystemSelectionBar(t *testing.T) {
+	// The long "from" version wraps the row over several lines in a
+	// narrow pane.
+	updates := []sys.PackageUpdate{
+		{Name: "pkg0", From: "3.0.13-2+reallylongsuffix", Version: "2.0"},
+		{Name: "pkg1", From: "3.0.13-2+reallylongsuffix", Version: "2.0"},
+	}
+	s := NewSystem(errRunner{}, nil, nil)
+	s.Update(systemLoaded{updates: updates})
+
+	// Without the focus every line keeps its own style.
+	for _, line := range s.View(80, 24).Lines {
+		for _, span := range line {
+			if span.Style == view.StyleSelected {
+				t.Fatalf("an unfocused view paints a bar: %+v", span)
+			}
+		}
+	}
+
+	// The focused pane paints the cursor row as one bar of the full
+	// width.
+	s.Update(Focus{On: true})
+	frame := s.View(80, 24)
+	line := frame.Lines[1] // the support end row holds the cursor
+	if len(line) != 1 || line[0].Style != view.StyleSelected {
+		t.Fatalf("cursor line = %+v, want one selected span", line)
+	}
+	if textutil.RuneLen(line[0].Text) != 80 {
+		t.Errorf("bar = %d cells, want the full pane width", textutil.RuneLen(line[0].Text))
+	}
+
+	// A wrapped table row gets the bar on every line of the row, and
+	// the bar stops at the end of the row.
+	cursorTo(t, s, rowPackagesHeader)
+	s.Update(Input{Kind: InputRight})
+	s.Update(Input{Kind: InputDown})
+	frame = s.View(24, 24) // narrow pane: the version cells wrap
+	start := -1
+	for i, line := range frame.Lines {
+		if strings.Contains(strings.Join(spanTexts(line), ""), "pkg0") {
+			start = i
+			break
+		}
+	}
+	if start < 0 {
+		t.Fatalf("narrow view lost the cursor row: %q", frameText(frame))
+	}
+	barLines := 0
+	for i := start; i < len(frame.Lines); i++ {
+		if len(frame.Lines[i]) != 1 || frame.Lines[i][0].Style != view.StyleSelected {
+			break
+		}
+		barLines++
+	}
+	if barLines < 2 {
+		t.Fatalf("the wrapped cursor row spans %d bar lines, want several", barLines)
+	}
+	if i := start + barLines; i < len(frame.Lines) &&
+		len(frame.Lines[i]) == 1 && frame.Lines[i][0].Style == view.StyleSelected {
+		t.Errorf("the bar bled past the cursor row into line %d", i)
+	}
+
+	// The focus leaves: the bar goes away with it.
+	s.Update(Focus{On: false})
+	for _, line := range s.View(24, 24).Lines {
+		for _, span := range line {
+			if span.Style == view.StyleSelected {
+				t.Fatalf("the bar stayed without the focus: %+v", span)
+			}
+		}
+	}
 }

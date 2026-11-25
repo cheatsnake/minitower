@@ -15,6 +15,7 @@ const (
 	colorCritical  = "#F7768E"
 	colorWarning   = "#E0AF68"
 	colorOk        = "#9ECE6A"
+	colorSelected  = "#33467C" // the cursor row bar of the focused pane
 )
 
 // Interface styles.
@@ -39,6 +40,9 @@ var (
 	styleCritical = lipgloss.NewStyle().Foreground(lipgloss.Color(colorCritical))
 	styleWarning  = lipgloss.NewStyle().Foreground(lipgloss.Color(colorWarning))
 	styleOk       = lipgloss.NewStyle().Foreground(lipgloss.Color(colorOk))
+	styleSelected = lipgloss.NewStyle().
+			Background(lipgloss.Color(colorSelected)).
+			Foreground(lipgloss.Color(colorTitle))
 
 	styleHeaderApp = lipgloss.NewStyle().Foreground(lipgloss.Color(colorAccent)).Bold(true)
 

@@ -99,7 +99,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		return m, m.startVisible()
+		return m, m.revisible()
 	case tickMsg:
 		m.now = msg.at
 		cmds := []tea.Cmd{
@@ -162,14 +162,16 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case keyNextPane:
 		m.focus = (m.focus + 1) % m.panes()
+		m.syncFocus()
 	case keyPrevPane:
 		m.focus = (m.focus - 1 + m.panes()) % m.panes()
+		m.syncFocus()
 	case keyNextPage:
 		m.page = ClampPage(m.page+1, len(m.screens), m.panes())
-		return m, m.startVisible()
+		return m, m.revisible()
 	case keyPrevPage:
 		m.page = ClampPage(m.page-1, len(m.screens), m.panes())
-		return m, m.startVisible()
+		return m, m.revisible()
 	case keyLayoutCycle:
 		return m.withLayout(m.settings.Layout.Next())
 	case keySettings:
@@ -219,7 +221,7 @@ func (m Model) withLayout(kind config.LayoutKind) (tea.Model, tea.Cmd) {
 	if m.focus >= kind.Panes() {
 		m.focus = 0
 	}
-	return m, tea.Batch(SaveSettingsCmd(m.store, m.settings), m.startVisible())
+	return m, tea.Batch(SaveSettingsCmd(m.store, m.settings), m.revisible())
 }
 
 // withBarCycle returns a copy with the bar item moved to the next
@@ -333,6 +335,29 @@ func (m *Model) startVisible() tea.Cmd {
 		}
 	}
 	return tea.Batch(cmds...)
+}
+
+// revisible starts the screens that just became visible and re-syncs
+// the input focus of every visible pane. It is the reaction to size,
+// page, and layout moves.
+func (m *Model) revisible() tea.Cmd {
+	cmd := m.startVisible()
+	m.syncFocus()
+	return cmd
+}
+
+// syncFocus tells every visible screen whether its pane has the
+// input focus. Screens paint their cursor row as a full-width bar
+// only in the focused pane, so every focus move re-syncs the panes.
+func (m *Model) syncFocus() {
+	row := PageRow(len(m.screens), m.panes(), m.page)
+	for slot, index := range row {
+		if index < 0 || !m.started[index] {
+			continue
+		}
+		next, _ := m.screens[index].Update(screens.Focus{On: m.focus == slot})
+		m.screens[index] = next
+	}
 }
 
 // tickScreens forwards the clock to the started screens on the current

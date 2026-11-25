@@ -402,3 +402,35 @@ func frameText(f view.Frame) string {
 	}
 	return b.String()
 }
+
+// TestUsersSelectionBar checks the cursor row bar of the users table.
+func TestUsersSelectionBar(t *testing.T) {
+	u := NewUsers(errRunner{})
+	u.Update(usersLoaded{users: []sys.User{{Name: "alice", UID: 1000}}})
+
+	// Without the focus the cursor row keeps its accent mark.
+	frame := u.View(40, 24)
+	if frame.Lines[2][0].Style != view.StyleAccent {
+		t.Fatalf("unfocused cursor row = %+v", frame.Lines[2][0])
+	}
+
+	// The focused pane paints the cursor row as one full-width bar.
+	u.Update(Focus{On: true})
+	frame = u.View(40, 24)
+	line := frame.Lines[2]
+	if len(line) != 1 || line[0].Style != view.StyleSelected {
+		t.Fatalf("cursor row = %+v, want one selected span", line)
+	}
+	if textutil.RuneLen(line[0].Text) != 40 {
+		t.Errorf("bar = %d cells, want the full pane width", textutil.RuneLen(line[0].Text))
+	}
+	if !strings.Contains(line[0].Text, "alice") {
+		t.Errorf("bar lost the user name: %q", line[0].Text)
+	}
+
+	// The focus leaves: the mark comes back, the bar goes away.
+	u.Update(Focus{On: false})
+	if frame := u.View(40, 24); frame.Lines[2][0].Style != view.StyleAccent {
+		t.Error("the bar should leave with the focus")
+	}
+}

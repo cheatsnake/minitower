@@ -218,6 +218,13 @@ type busyRecordingScreen struct {
 // Busy implements the root's busy-screen check.
 func (b *busyRecordingScreen) Busy() bool { return b.busy }
 
+// Update records the message and returns the wrapper itself, so the
+// root keeps seeing the Busy method of the wrapper.
+func (b *busyRecordingScreen) Update(msg screens.Msg) (screens.Screen, screens.Cmd) {
+	_, cmd := b.recordingScreen.Update(msg)
+	return b, cmd
+}
+
 func TestQuitWaitsForRunningActions(t *testing.T) {
 	busy := &busyRecordingScreen{title: "Busy", busy: true}
 	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
@@ -257,6 +264,13 @@ type actionRecordingScreen struct {
 // ActionView implements the root's command window check.
 func (a *actionRecordingScreen) ActionView() (screens.ActionView, bool) {
 	return a.action, a.open
+}
+
+// Update records the message and returns the wrapper itself, so the
+// root keeps seeing the ActionView method of the wrapper.
+func (a *actionRecordingScreen) Update(msg screens.Msg) (screens.Screen, screens.Cmd) {
+	_, cmd := a.recordingScreen.Update(msg)
+	return a, cmd
 }
 
 // newActionModel returns a root with one screen that shows a command
@@ -542,6 +556,7 @@ type recordingScreen struct {
 	ticks   int
 	started bool
 	marker  bool
+	focus   bool // the last Focus message
 }
 
 func (r *recordingScreen) Title() string { return r.title }
@@ -560,6 +575,8 @@ func (r *recordingScreen) Update(msg screens.Msg) (screens.Screen, screens.Cmd) 
 		}
 	case screens.Tick:
 		r.ticks++
+	case screens.Focus:
+		r.focus = msg.On
 	case markerMsg:
 		r.marker = true
 	}
@@ -625,6 +642,37 @@ func TestInputsGoToFocusedScreen(t *testing.T) {
 	}
 	if !reflect.DeepEqual(rec.inputs, want) {
 		t.Errorf("inputs = %v, want %v", rec.inputs, want)
+	}
+}
+
+// TestFocusReachesVisibleScreens checks the focus sync: the pane that
+// holds the input focus tells its screen, and every move re-tells the
+// visible screens.
+func TestFocusReachesVisibleScreens(t *testing.T) {
+	settings := config.Default()
+	settings.Layout = config.LayoutDual
+	rec1 := &recordingScreen{title: "One"}
+	rec2 := &recordingScreen{title: "Two"}
+	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	m := New(settings, store, []screens.Screen{rec1, rec2}, errRunner{})
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	if !rec1.focus || rec2.focus {
+		t.Fatalf("the first pane should start focused: %v %v", rec1.focus, rec2.focus)
+	}
+
+	// Tab moves the focus to the second pane.
+	m = update(m, specialKeyMsg(tea.KeyTab))
+	if rec1.focus || !rec2.focus {
+		t.Fatalf("focus after tab: %v %v", rec1.focus, rec2.focus)
+	}
+
+	// The layout cycle re-syncs: a single pane puts the focus back on
+	// the first screen.
+	m = update(m, keyMsg("l")) // dual -> quad
+	m = update(m, keyMsg("l")) // quad -> single
+	if !rec1.focus {
+		t.Fatal("the layout change should focus the first pane")
 	}
 }
 

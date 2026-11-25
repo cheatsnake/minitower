@@ -71,9 +71,9 @@ Dependencies point one way only:
 | `internal/config`  | `Settings` + defaults + `Normalize` repair + atomic JSON store at `~/.config/minitower/config.json` (XDG aware; empty path disables storage).                                                                                                                   |
 | `internal/pkg`     | Reusable helpers, one subpackage per domain. `textutil` holds the text width helpers (`Pad`, `RuneLen`) and `HumanBytes` for rates; `fileutil` writes files atomically; `cache` keeps fetched values in one JSON file with their fetch time. A helper subpackage imports nothing outside `internal/pkg`, so every layer may use it. |
 | `internal/view`    | Neutral render model: `Style` (semantic), `Span`, `Line`, `Frame` + constructors. Imports nothing.                                                                                                                                                              |
-| `internal/screens` | Screen state machines. Flat package, one file per screen. Contracts in `screen.go`: `Screen`, `Msg`, `Cmd`, `Input`, `Tick`. `action.go` holds the shared command window state (`actionRun`, `ActionView`, `ActionState`) that screens with actions embed. `row.go` builds the screen row.                        |
-| `internal/sys`     | All system reads. `Runner` interface; `OSRunner` wraps `os/exec` with a 5s timeout (`NewOSRunner`) or a 10min timeout with stderr kept (`NewActionRunner`). `Streamer` interface + `OSRunner.Stream` report command output line by line; `sys.StartAction` runs an action in a goroutine and streams `ActionEvent`s over a channel. Pure builders `UpgradeCommand`/`RestartCommand` hold the action argv. `Fetcher` interface; `OSFetcher` wraps `net/http` with a 5s timeout. Collectors call commands through a `Runner` and web pages through a `Fetcher`; parsers are pure functions. `EOLSource` resolves support ends from endoflife.date through the `pkg/cache` file cache (a stale page answers when the fetch fails). `Sampler` reads the status bar metrics (CPU, RAM, disk, uptime, load, sessions, net rates, procs). |
-| `internal/tui`     | Root model, pane grid, status bar with live values (`sys.Sampler` on the 1s tick), settings modal, command window (`actionmodal.go`), key translation, `view.Frame` renderer, 1s clock, message routing.                                                                                           |
+| `internal/screens` | Screen state machines. Flat package, one file per screen. Contracts in `screen.go`: `Screen`, `Msg`, `Cmd`, `Input`, `Tick`, `Focus`. `action.go` holds the shared command window state (`actionRun`, `ActionView`, `ActionState`) that screens with actions embed. `select.go` turns a cursor row into a full-width selection bar (`selectedLine`/`selectedLines`). `row.go` builds the screen row.                        |
+| `internal/sys`     | All system reads. `Runner` interface; `OSRunner` wraps `os/exec` with a 5s timeout (`NewOSRunner`) or a 10min timeout with stderr kept (`NewActionRunner`). `Streamer` interface + `OSRunner.Stream` report command output line by line; `sys.StartAction` runs an action in a goroutine and streams `ActionEvent`s over a channel. Pure builders `UpgradeCommand`/`RestartCommand`/`UpdateListsCommand` hold the action argv. `Fetcher` interface; `OSFetcher` wraps `net/http` with a 5s timeout. Collectors call commands through a `Runner` and web pages through a `Fetcher`; parsers are pure functions. `EOLSource` resolves support ends from endoflife.date through the `pkg/cache` file cache (a stale page answers when the fetch fails). `ListsUpdated` returns when apt last refreshed its indexes (success stamp first, index file times as the fallback). `Sampler` reads the status bar metrics (CPU, RAM, disk, uptime, load, sessions, net rates, procs). |
+| `internal/tui`     | Root model, pane grid, status bar with live values (`sys.Sampler` on the 1s tick), settings modal, command window (`actionmodal.go`), focus sync (`screens.Focus` on every tab/page/layout move), key translation, `view.Frame` renderer, 1s clock, message routing.                                                                                           |
 
 ### Runtime data flow
 
@@ -83,6 +83,10 @@ Dependencies point one way only:
 - The root ticks every second and forwards `screens.Tick{At}` to
   started, visible screens. Each screen owns its refresh interval
   (see `Users.due`, 60s) — never create timers inside screens.
+- The root owns the pane focus. Every tab/page/layout move re-syncs
+  the visible screens with `screens.Focus{On}`; a screen paints its
+  cursor row as a full-width bar (`view.StyleSelected`) only while
+  focused, and keeps a small accent mark otherwise.
 - The same tick starts one status bar read when the previous one
   returned (`metricsPending` guard). A failed read keeps the last good
   values, and the rates need a baseline, so they are unknown on the
@@ -111,10 +115,15 @@ Dependencies point one way only:
 | `s`                               | open settings (`esc`/`q` closes)   |
 | `q` / `ctrl+c`                    | close the app                      |
 
-On the **System & packages** screen the section labels are rows: `↑`/`↓`
-walk them, `→` opens a section, `←`/`esc` closes it, and `enter` opens
-the command window for the whole section. Inside an open section,
-`enter` opens it for the single row.
+On the **System & packages** screen every persistent line is a row:
+`↑`/`↓` walk them, `→` opens a section, `←`/`esc` closes it, and
+`enter` opens the command window of a section (all items) or of one
+row inside it. Status rows (support end, reboot, lists age, "all up
+to date") have no action: enter on them does nothing. The lists row
+runs `apt update` through the window and warns when the package
+indexes are older than 7 days. The cursor row of the focused pane
+shows as a full-width bar; tab moves the bar, and an unfocused pane
+shows no bar.
 
 The **command window** shows the exact command and its output as it
 arrives. `enter` runs the pending command or closes a finished one,

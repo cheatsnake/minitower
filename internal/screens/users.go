@@ -43,7 +43,8 @@ var userColumns = []tableColumn{
 type Users struct {
 	run       sys.Runner
 	tabs      [2]usersTab
-	tab       int // active tab
+	tab       int  // active tab
+	focused   bool // the pane of the screen has the input focus
 	err       error
 	loaded    bool
 	refreshed time.Time
@@ -87,6 +88,9 @@ func (u *Users) Update(msg Msg) (Screen, Cmd) {
 		if u.due(msg.At) {
 			return u, loadUsers(u.run)
 		}
+		return u, nil
+	case Focus:
+		u.focused = msg.On
 		return u, nil
 	case Input:
 		return u.updateInput(msg)
@@ -208,6 +212,11 @@ func (u *Users) View(width, height int) view.Frame {
 	lines = append(lines, u.tabRow(first, len(tab.users)-last))
 	lines = append(lines, layout.lines[:layout.header]...)
 	lines = append(lines, layout.windowLines(first, last)...)
+	if u.focused && tab.cursor >= first && tab.cursor < last {
+		// A focused pane paints the cursor row as a full-width bar.
+		base := 1 + layout.header + (layout.starts[tab.cursor] - layout.starts[first])
+		selectedLines(lines, base, base+layout.rowHeight(tab.cursor)-1, width)
+	}
 	return view.New(lines...)
 }
 

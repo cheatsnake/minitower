@@ -15,6 +15,7 @@ const (
 	StyleCritical              // critical issues
 	StyleWarning               // warnings
 	StyleOK                    // solved or healthy rows
+	StyleSelected              // the cursor row of the focused pane
 )
 
 // Span is a piece of text with one style.

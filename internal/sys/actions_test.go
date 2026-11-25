@@ -160,3 +160,10 @@ func TestInstalledVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateListsCommand(t *testing.T) {
+	argv := UpdateListsCommand()
+	if len(argv) != 2 || argv[0] != "apt-get" || argv[1] != "update" {
+		t.Fatalf("argv = %v, want a plain apt-get update", argv)
+	}
+}
