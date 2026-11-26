@@ -240,8 +240,8 @@ func (m Model) withBarCycleBack(item config.BarItem) (tea.Model, tea.Cmd) {
 
 // handleActionKey handles keys while a command window is open. The
 // window owns the keys: enter runs the command or closes the window,
-// esc (and q) close it, the arrows scroll the output, and every other
-// key waits. A running command ignores enter and esc inside the
+// esc (and q) close it, the arrows and j/k scroll the output, and every
+// other key waits. A running command ignores enter and esc inside the
 // screen, so the app cannot quit in the middle of an upgrade.
 func (m Model) handleActionKey(msg tea.KeyMsg, action screens.ActionView, owner int) (tea.Model, tea.Cmd) {
 	switch msg.String() {
@@ -249,10 +249,10 @@ func (m Model) handleActionKey(msg tea.KeyMsg, action screens.ActionView, owner 
 		return m.sendActionKey(owner, screens.Input{Kind: screens.InputSelect})
 	case keyScreenBack, keyQuit:
 		return m.sendActionKey(owner, screens.Input{Kind: screens.InputBack})
-	case keyScreenUp:
+	case keyScreenUp, keyScreenUpAlt:
 		limit := max(len(action.Output)-actionOutputRows(action, m.width, m.height), 0)
 		m.actionScroll = min(m.actionScroll+1, limit)
-	case keyScreenDown:
+	case keyScreenDown, keyScreenDownAlt:
 		m.actionScroll = max(m.actionScroll-1, 0)
 	}
 	return m, nil

@@ -67,7 +67,7 @@ func TestFocusCycles(t *testing.T) {
 	}
 
 	// In a dual layout the focus cycles through both panes.
-	m = update(m, keyMsg("l"))
+	m = update(m, keyMsg("p"))
 	m = update(m, specialKeyMsg(tea.KeyTab))
 	if m.FocusedPane() != 1 {
 		t.Errorf("dual focus = %d, want 1", m.FocusedPane())
@@ -101,25 +101,25 @@ func TestPagesClamp(t *testing.T) {
 	}
 
 	// A bigger layout has fewer pages: the page is clamped down.
-	m = update(m, keyMsg("l")) // dual: 4 pages
+	m = update(m, keyMsg("p")) // dual: 4 pages
 	if m.Page() != 4 {
 		t.Errorf("page = %d, want 4 after the layout change", m.Page())
 	}
-	m = update(m, keyMsg("l")) // quad: 2 pages
+	m = update(m, keyMsg("p")) // quad: 2 pages
 	if m.Page() != 2 {
 		t.Errorf("page = %d, want 2 after the layout change", m.Page())
 	}
 }
 
 func TestLayoutCycleResetsFocus(t *testing.T) {
-	m := update(newTestModel(t), keyMsg("l"), keyMsg("l")) // quad
+	m := update(newTestModel(t), keyMsg("p"), keyMsg("p")) // quad
 	for range 3 {
 		m = update(m, specialKeyMsg(tea.KeyTab))
 	}
 	if m.FocusedPane() != 3 {
 		t.Fatalf("quad focus = %d, want 3", m.FocusedPane())
 	}
-	m = update(m, keyMsg("l")) // back to a single pane
+	m = update(m, keyMsg("p")) // back to a single pane
 	if m.FocusedPane() != 0 {
 		t.Errorf("focus = %d, want 0 after the layout shrank", m.FocusedPane())
 	}
@@ -321,7 +321,7 @@ func TestActionWindowOwnsKeys(t *testing.T) {
 	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
 
 	// Grid keys wait while the window is open.
-	m = update(m, specialKeyMsg(tea.KeyTab), keyMsg("l"), keyMsg("s"), keyMsg("["))
+	m = update(m, specialKeyMsg(tea.KeyTab), keyMsg("p"), keyMsg("s"), keyMsg("["))
 	if len(act.inputs) != 0 {
 		t.Errorf("a grid key reached the screen: %v", act.inputs)
 	}
@@ -377,10 +377,19 @@ func TestActionWindowCloseRestoresKeys(t *testing.T) {
 	})
 	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
 
-	// Scrolling up moves the window.
+	// Scrolling up moves the window. The arrows and the vim keys work
+	// alike.
 	m = update(m, specialKeyMsg(tea.KeyUp))
 	if m.actionScroll != 1 {
 		t.Fatalf("scroll = %d, want 1", m.actionScroll)
+	}
+	m = update(m, keyMsg("k"))
+	if m.actionScroll != 2 {
+		t.Fatalf("scroll = %d, want 2 after k", m.actionScroll)
+	}
+	m = update(m, keyMsg("j"))
+	if m.actionScroll != 1 {
+		t.Fatalf("scroll = %d, want 1 after j", m.actionScroll)
 	}
 
 	// The screen closes its window on enter: the scroll resets and the
@@ -400,7 +409,7 @@ func TestSaveCommandWritesFile(t *testing.T) {
 	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
 	m := New(config.Default(), store, screens.NewRow(screens.Deps{Run: errRunner{}}), errRunner{})
 
-	next, cmd := m.Update(keyMsg("l"))
+	next, cmd := m.Update(keyMsg("p"))
 	if cmd == nil {
 		t.Fatal("a layout change should save the settings")
 	}
@@ -645,7 +654,23 @@ func TestInputsGoToFocusedScreen(t *testing.T) {
 	}
 }
 
-// TestFocusReachesVisibleScreens checks the focus sync: the pane that
+// TestVimKeysAreArrows checks that h, j, k, l move the cursor like the
+// arrows do.
+func TestVimKeysAreArrows(t *testing.T) {
+	m, rec := newRecordingModel(t)
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = update(m, keyMsg("h"), keyMsg("j"), keyMsg("k"), keyMsg("l"))
+	want := []screens.Input{
+		{Kind: screens.InputLeft},
+		{Kind: screens.InputDown},
+		{Kind: screens.InputUp},
+		{Kind: screens.InputRight},
+	}
+	if !reflect.DeepEqual(rec.inputs, want) {
+		t.Errorf("inputs = %v, want %v", rec.inputs, want)
+	}
+}
+
 // holds the input focus tells its screen, and every move re-tells the
 // visible screens.
 func TestFocusReachesVisibleScreens(t *testing.T) {
@@ -669,8 +694,8 @@ func TestFocusReachesVisibleScreens(t *testing.T) {
 
 	// The layout cycle re-syncs: a single pane puts the focus back on
 	// the first screen.
-	m = update(m, keyMsg("l")) // dual -> quad
-	m = update(m, keyMsg("l")) // quad -> single
+	m = update(m, keyMsg("p")) // dual -> quad
+	m = update(m, keyMsg("p")) // quad -> single
 	if !rec1.focus {
 		t.Fatal("the layout change should focus the first pane")
 	}

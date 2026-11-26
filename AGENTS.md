@@ -94,28 +94,29 @@ Dependencies point one way only:
   values, and the rates need a baseline, so they are unknown on the
   first read and the bar shows the item placeholders.
 - Grid keys are consumed by the root: `tab`/`shift+tab` focus,
-  `[`/`]` pages, `l` layout cycle, `s` settings, `q`/`ctrl+c` close the app.
+  `[`/`]` pages, `p` layout cycle, `s` settings, `q`/`ctrl+c` close the app.
   Everything else is translated by `translateInput` and delivered to the
   focused screen as neutral `screens.Input`.
 - A screen with an action reports `ActionView()` (optional interface,
   like `Busy()`). The root checks the focused screen, draws the command
   window over the whole view, and gives the keys to that window: enter
   and esc become `InputSelect`/`InputBack` for the owning screen, the
-  arrows scroll the output, and everything else waits. A pending window
+  arrows and `j`/`k` scroll the output, and everything else waits. A pending window
   runs the command on enter; a running command ignores keys (`ctrl+c`
   still quits); a finished window stays until enter/esc closes it.
 
 ### Key bindings
 
-| key                               | action                             |
-| --------------------------------- | ---------------------------------- |
-| `tab` / `shift+tab`               | move the pane focus                |
-| `[` / `]`                         | switch pages                       |
-| `↑` `↓` `←` `→` / `enter` / `esc` | control the focused screen         |
-| `r`                               | refresh the focused screen         |
-| `l`                               | cycle the layout (1 → 2 → 4 panes) |
-| `s`                               | open settings (`esc`/`q` closes)   |
-| `q` / `ctrl+c`                    | close the app                      |
+| key                                     | action                             |
+| --------------------------------------- | ---------------------------------- |
+| `tab` / `shift+tab`                     | move the pane focus                |
+| `[` / `]`                               | switch pages                       |
+| `↑` `↓` `←` `→` / `h` `j` `k` `l`       | control the focused screen         |
+| `enter` / `esc`                         | select / go back in the screen     |
+| `r`                                     | refresh the focused screen         |
+| `p`                                     | cycle the layout (1 → 2 → 4 panes) |
+| `s`                                     | open settings (`esc`/`q` closes)   |
+| `q` / `ctrl+c`                          | close the app                      |
 
 On the **System & packages** screen every persistent line is a row:
 `↑`/`↓` walk them, `→` opens a section, `←`/`esc` closes it, and

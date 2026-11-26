@@ -13,20 +13,24 @@ const (
 	keyForceQuit   = "ctrl+c" // closes the app
 	keyQuit        = "q"      // closes the app
 	keySettings    = "s"
-	keyLayoutCycle = "l"
+	keyLayoutCycle = "p"
 	keyNextPage    = "]"
 	keyPrevPage    = "["
 	keyNextPane    = "tab"
 	keyPrevPane    = "shift+tab"
 
-	keyScreenUp      = "up"
-	keyScreenDown    = "down"
-	keyScreenLeft    = "left"
-	keyScreenRight   = "right"
-	keyScreenSelect  = "enter"
-	keyScreenSelect2 = " " // the space key
-	keyScreenBack    = "esc"
-	keyScreenRefresh = "r"
+	keyScreenUp       = "up"
+	keyScreenUpAlt    = "k" // the vim key
+	keyScreenDown     = "down"
+	keyScreenDownAlt  = "j" // the vim key
+	keyScreenLeft     = "left"
+	keyScreenLeftAlt  = "h" // the vim key
+	keyScreenRight    = "right"
+	keyScreenRightAlt = "l" // the vim key
+	keyScreenSelect   = "enter"
+	keyScreenSelect2  = " " // the space key
+	keyScreenBack     = "esc"
+	keyScreenRefresh  = "r"
 
 	keyModalClose      = "esc"
 	keyModalCloseAlt   = "q" // the modal close key
@@ -46,13 +50,13 @@ const (
 // false when the key has no meaning for a screen.
 func translateInput(msg tea.KeyMsg) (screens.Input, bool) {
 	switch msg.String() {
-	case keyScreenUp:
+	case keyScreenUp, keyScreenUpAlt:
 		return screens.Input{Kind: screens.InputUp}, true
-	case keyScreenDown:
+	case keyScreenDown, keyScreenDownAlt:
 		return screens.Input{Kind: screens.InputDown}, true
-	case keyScreenLeft:
+	case keyScreenLeft, keyScreenLeftAlt:
 		return screens.Input{Kind: screens.InputLeft}, true
-	case keyScreenRight:
+	case keyScreenRight, keyScreenRightAlt:
 		return screens.Input{Kind: screens.InputRight}, true
 	case keyScreenSelect, keyScreenSelect2:
 		return screens.Input{Kind: screens.InputSelect}, true
