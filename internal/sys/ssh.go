@@ -102,13 +102,6 @@ func ParseSSHLogins(out string) []SSHLogin {
 	return logins
 }
 
-// sshTimeLayouts parse the short-iso timestamp. The zone offset
-// carries a colon on some systemd versions and none on others.
-var sshTimeLayouts = []string{
-	"2006-01-02T15:04:05-0700",
-	time.RFC3339,
-}
-
 // parseSSHLoginLine reads one journal line. The login shape is:
 // <time> <host> <process>: Accepted <method> for [invalid user] <name>
 // from <ip> ...
@@ -117,14 +110,7 @@ func parseSSHLoginLine(line string) (SSHLogin, bool) {
 	if len(fields) == 0 {
 		return SSHLogin{}, false
 	}
-	when := time.Time{}
-	parsed := false
-	for _, layout := range sshTimeLayouts {
-		if t, err := time.Parse(layout, fields[0]); err == nil {
-			when, parsed = t, true
-			break
-		}
-	}
+	when, parsed := parseShortISOTime(fields[0])
 	if !parsed {
 		return SSHLogin{}, false
 	}

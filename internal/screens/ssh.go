@@ -134,7 +134,7 @@ func sshTableRows(logins []sys.SSHLogin, now time.Time) []tableRow {
 		}
 		rows[i] = tableRow{
 			cells: []tableCell{
-				{text: sshWhenText(login.When, now), style: view.StyleFaint},
+				{text: whenText(login.When, now), style: view.StyleFaint},
 				{text: login.User, style: view.StyleText},
 				{text: method, style: methodStyle},
 				{text: login.IP, style: view.StyleText},
@@ -142,15 +142,6 @@ func sshTableRows(logins []sys.SSHLogin, now time.Time) []tableRow {
 		}
 	}
 	return rows
-}
-
-// sshWhenText renders the login time: short in the current year,
-// date-only for older logins.
-func sshWhenText(when, now time.Time) string {
-	if when.Year() == now.Year() {
-		return when.Format("Jan 02 15:04")
-	}
-	return when.Format("2006-01-02")
 }
 
 // View implements Screen. State notices pin above the rows, and the

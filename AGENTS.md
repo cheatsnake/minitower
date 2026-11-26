@@ -6,11 +6,10 @@ that helps users secure simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
 ## Project status
 
 - Live screens: Users, SSH logins, System & packages, Ports & firewall,
-  Fail2ban.
+  Fail2ban, Journal.
 - Live status bar: CPU, RAM, disk, uptime, load, sessions, net rates, procs.
 - Every system change runs in the command window.
-- Next: the journalctl monitor, then the security checklist
-  (`internal/checks`) with guided fixes.
+- Next: the security checklist (`internal/checks`) with guided fixes.
 
 ## Commands
 
@@ -66,7 +65,8 @@ Dependencies point one way only:
   `Fetcher`/`OSFetcher` (5s); collectors plus pure
   parsers. `EOLSource` caches endoflife.date (stale page on fetch failure);
   `ListsUpdated` (apt stamp, then index times); `ReadPorts` (`ss`, `ps`, ufw,
-  Docker), `SystemPort`, `MatchUFW`; `Sampler`.
+  Docker), `SystemPort`, `MatchUFW`; `ReadJournal`/`ReadJournalContext`
+  (error list, PID 1 access probe); `Sampler`.
 - `internal/tui` — root model, pane grid, status bar, settings modal, command
   window (`actionmodal.go`), focus sync, key translation, `view.Frame`
   renderer, 1s clock, message routing.
@@ -120,6 +120,10 @@ failed and banned counters, and the banned hosts: enter on a host unbans it.
 The actions ban a typed host (backspace deletes, enter confirms, esc cancels)
 or unban every host of the jail with one command.
 
+**Journal.** Arrows walk the error messages, enter opens one with the last
+lines of its unit, esc goes back. The screen warns when the account cannot
+read the system journal, so an empty list is never mistaken for a healthy one.
+
 **Command window.** Shows the exact command and live output. Enter runs or
 closes; esc/q closes; arrows scroll. While running, keys are ignored (`q`
 waits, `ctrl+c` still quits). A failure shows the last printed line.
@@ -163,7 +167,7 @@ waits, `ctrl+c` still quits). A failure shows the last printed line.
   settings I/O.
 - Collector errors become rendered state, never panics.
 - Keep screen order fixed: checklist, SSH logins, system & packages, ports,
-  Users, fail2ban, journalctl.
+  Users, fail2ban, journal.
 
 ## Testing rules
 

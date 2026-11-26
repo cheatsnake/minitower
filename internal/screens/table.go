@@ -2,6 +2,7 @@ package screens
 
 import (
 	"strings"
+	"time"
 
 	"github.com/cheatsnake/minitower/internal/pkg/textutil"
 	"github.com/cheatsnake/minitower/internal/view"
@@ -233,6 +234,15 @@ func renderTableRow(row tableRow, widths []int, markWidth int) []view.Line {
 		lines[li] = line
 	}
 	return lines
+}
+
+// whenText renders a table time: short in the current year, date-only
+// for older times.
+func whenText(when, now time.Time) string {
+	if when.Year() == now.Year() {
+		return when.Format("Jan 02 15:04")
+	}
+	return when.Format("2006-01-02")
 }
 
 // wrapCell splits text into segments of at most width cells. It breaks

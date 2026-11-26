@@ -50,11 +50,6 @@ func NewRow(deps Deps) []Screen {
 		NewPorts(deps.Run, deps.Act),
 		NewUsers(deps.Run),
 		NewFail2ban(deps.Run, deps.Act),
-		NewPlaceholder("journalctl",
-			view.Text("This screen shows the last important system logs."),
-			view.Text("Read it when something looks wrong."),
-			view.Row(),
-			soon,
-		),
+		NewJournal(deps.Run),
 	}
 }

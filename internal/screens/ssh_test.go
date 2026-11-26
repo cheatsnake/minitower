@@ -319,12 +319,12 @@ func TestSSHScrollsToCursor(t *testing.T) {
 	}
 }
 
-func TestSSHWhenText(t *testing.T) {
+func TestWhenText(t *testing.T) {
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
-	if got := sshWhenText(time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC), now); got != "Jan 02 03:04" {
+	if got := whenText(time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC), now); got != "Jan 02 03:04" {
 		t.Errorf("same year = %q", got)
 	}
-	if got := sshWhenText(time.Date(2025, 1, 2, 3, 4, 0, 0, time.UTC), now); got != "2025-01-02" {
+	if got := whenText(time.Date(2025, 1, 2, 3, 4, 0, 0, time.UTC), now); got != "2025-01-02" {
 		t.Errorf("old year = %q", got)
 	}
 }
