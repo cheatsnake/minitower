@@ -8,14 +8,16 @@ package view
 type Style uint8
 
 const (
-	StyleText     Style = iota // normal content
-	StyleTitle                 // headers inside a screen
-	StyleFaint                 // dim hints, solved rows
-	StyleAccent                // cursors and focus marks
-	StyleCritical              // critical issues
-	StyleWarning               // warnings
-	StyleOK                    // solved or healthy rows
-	StyleSelected              // the cursor row of the focused pane
+	StyleText      Style = iota // normal content
+	StyleTitle                  // headers inside a screen
+	StyleFaint                  // dim hints, solved rows
+	StyleAccent                 // cursors and focus marks
+	StyleCritical               // critical issues
+	StyleWarning                // warnings
+	StyleOK                     // solved or healthy rows
+	StyleSelected               // the cursor row of the focused pane
+	StyleTab                    // an inactive tab of a tab row
+	StyleTabActive              // the active tab of a tab row, on a solid chip
 )
 
 // Span is a piece of text with one style.

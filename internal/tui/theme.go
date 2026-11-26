@@ -44,6 +44,12 @@ var (
 			Background(lipgloss.Color(colorSelected)).
 			Foreground(lipgloss.Color(colorTitle))
 
+	styleTab       = lipgloss.NewStyle()
+	styleTabActive = lipgloss.NewStyle().
+			Background(lipgloss.Color(colorBar)).
+			Foreground(lipgloss.Color(colorTitle)).
+			Bold(true)
+
 	styleHeaderApp = lipgloss.NewStyle().Foreground(lipgloss.Color(colorAccent)).Bold(true)
 
 	styleBar     = lipgloss.NewStyle().Background(lipgloss.Color(colorBar))

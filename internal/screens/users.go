@@ -2,10 +2,8 @@ package screens
 
 import (
 	"context"
-	"fmt"
 	"path"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/cheatsnake/minitower/internal/sys"
@@ -216,25 +214,11 @@ func (u *Users) View(width, height int) view.Frame {
 // tabRow renders the pinned tab row: every tab with its account count,
 // and the hidden-row hints of the active tab.
 func (u *Users) tabRow(above, below int) view.Line {
-	var line view.Line
-	for i := range u.tabs {
-		label := fmt.Sprintf("%s (%d)", usersTabName(i), len(u.tabs[i].users))
-		if i > 0 {
-			line = append(line, view.Span{Text: strings.Repeat(" ", 3), Style: view.StyleFaint})
-		}
-		if i == u.tab {
-			line = append(line, view.Span{Text: "▸ " + label, Style: view.StyleAccent})
-		} else {
-			line = append(line, view.Span{Text: "  " + label, Style: view.StyleFaint})
-		}
-	}
-	if above > 0 {
-		line = append(line, view.Span{Text: fmt.Sprintf("  · %d above", above), Style: view.StyleFaint})
-	}
-	if below > 0 {
-		line = append(line, view.Span{Text: fmt.Sprintf("  · %d below", below), Style: view.StyleFaint})
-	}
-	return line
+	return tabBar(
+		[]string{usersTabName(0), usersTabName(1)},
+		[]int{len(u.tabs[0].users), len(u.tabs[1].users)},
+		u.tab, above, below,
+	)
 }
 
 // usersTabName returns the label of one tab.

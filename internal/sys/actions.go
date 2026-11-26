@@ -3,6 +3,8 @@ package sys
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strconv"
 )
 
 // UpgradeCommand returns the command that upgrades the named packages
@@ -32,6 +34,54 @@ func RestartCommand(units []string) []string {
 // time, so the age of the lists is honest after the run.
 func UpdateListsCommand() []string {
 	return []string{"apt-get", "update"}
+}
+
+// UFWAllowCommand returns the command that opens the port in the ufw
+// firewall. proto is "tcp" or "udp".
+func UFWAllowCommand(port int, proto string) []string {
+	return []string{"ufw", "allow", ufwPortRule(port, proto)}
+}
+
+// UFWDenyCommand returns the command that blocks the port in the ufw
+// firewall.
+func UFWDenyCommand(port int, proto string) []string {
+	return []string{"ufw", "deny", ufwPortRule(port, proto)}
+}
+
+// UFWDeleteAllowCommand returns the command that removes an allow
+// rule of the port, so the default policy governs it again.
+func UFWDeleteAllowCommand(port int, proto string) []string {
+	return []string{"ufw", "delete", "allow", ufwPortRule(port, proto)}
+}
+
+// UFWDeleteDenyCommand returns the command that removes a deny rule
+// of the port, so the default policy governs it again.
+func UFWDeleteDenyCommand(port int, proto string) []string {
+	return []string{"ufw", "delete", "deny", ufwPortRule(port, proto)}
+}
+
+// ufwPortRule names one port with its protocol: "3000/tcp".
+func ufwPortRule(port int, proto string) string {
+	if proto == "" {
+		return strconv.Itoa(port)
+	}
+	return fmt.Sprintf("%d/%s", port, proto)
+}
+
+// KillCommand returns the command that asks the process to stop.
+func KillCommand(pid int) []string {
+	return []string{"kill", strconv.Itoa(pid)}
+}
+
+// KillForceCommand returns the command that stops the process at
+// once. A process that ignores SIGTERM needs it.
+func KillForceCommand(pid int) []string {
+	return []string{"kill", "-9", strconv.Itoa(pid)}
+}
+
+// DockerStopCommand returns the command that stops a container.
+func DockerStopCommand(name string) []string {
+	return []string{"docker", "stop", name}
 }
 
 // ActionEvent is one piece of a running action: an output line, or the

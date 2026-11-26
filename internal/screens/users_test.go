@@ -23,7 +23,7 @@ func (errRunner) Run(context.Context, string, ...string) (string, error) {
 func TestNewRow(t *testing.T) {
 	row := NewRow(Deps{Run: errRunner{}})
 	wantTitles := []string{
-		"Security checklist", "SSH logins", "System & packages", "Open ports",
+		"Security checklist", "SSH logins", "System & packages", "Ports & firewall",
 		"Users", "fail2ban", "journalctl",
 	}
 	if len(row) != len(wantTitles) {
@@ -39,6 +39,9 @@ func TestNewRow(t *testing.T) {
 	}
 	if _, ok := row[2].(*System); !ok {
 		t.Error("screen 3 should be the live System & packages screen")
+	}
+	if _, ok := row[3].(*Ports); !ok {
+		t.Error("screen 4 should be the live Ports & firewall screen")
 	}
 	if _, ok := row[4].(*Users); !ok {
 		t.Error("screen 5 should be the live users screen")
@@ -253,13 +256,16 @@ func TestUsersTableView(t *testing.T) {
 		t.Fatalf("lines = %d, want tab row + title row + two rows", len(frame.Lines))
 	}
 
-	// The tab row leads: the active tab is accent, the other is faint,
-	// and both show their account counts.
+	// The tab row leads: both tabs are solid chips, the active one on
+	// the selected background with a mark, and both show their counts.
 	tabs := frame.Lines[0]
-	if tabs[0].Text != "▸ Regular (2)" || tabs[0].Style != view.StyleAccent {
+	if tabs[0].Text != " Regular (2) " || tabs[0].Style != view.StyleTabActive {
 		t.Errorf("active tab = %+v", tabs[0])
 	}
-	if tabs[2].Text != "  System (0)" || tabs[2].Style != view.StyleFaint {
+	if tabs[1].Text != " " || tabs[1].Style != view.StyleFaint {
+		t.Errorf("tab gap = %+v", tabs[1])
+	}
+	if tabs[2].Text != " System (0) " || tabs[2].Style != view.StyleTab {
 		t.Errorf("inactive tab = %+v", tabs[2])
 	}
 

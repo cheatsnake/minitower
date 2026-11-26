@@ -489,7 +489,7 @@ func (m Model) viewGrid(width, height int) string {
 
 // viewHeader renders the top line: app name, key hints, page state.
 func (m Model) viewHeader() string {
-	hint := styleFaint.Render("tab focus · [ ] pages · l layout · s settings · q quit")
+	hint := styleFaint.Render("tab focus · [ ] pages · p layout · s settings · q quit")
 	right := styleFaint.Render(fmt.Sprintf("page %d/%d · %s",
 		m.page, PageCount(len(m.screens), m.panes()), m.settings.Layout))
 	return ComposeSections(m.width, styleHeaderApp.Render("minitower"), hint, right)
