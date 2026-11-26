@@ -45,26 +45,30 @@ func (s settingsModal) view(settings config.Settings, saveErr string) string {
 
 	// Layout row: the three layouts with the active one marked.
 	var row strings.Builder
-	row.WriteString(cursorMark(s.onLayoutRow()) + styleText.Render(padRight("Layout", labelWidth)))
+	row.WriteString(cursorMark(s.onLayoutRow()))
+	row.WriteString(styleText.Render(padRight("Layout", labelWidth)))
 	for _, kind := range config.Layouts() {
 		mark, style := "○ ", styleFaint
 		if kind == settings.Layout {
 			mark, style = "● ", styleText.Bold(true)
 		}
-		row.WriteString(style.Render(mark+kind.String()) + "  ")
+		row.WriteString(style.Render(mark + kind.String()))
+		row.WriteString("  ")
 	}
 	rows = append(rows, row.String(), "")
 
 	// Bar table: every item with the section it is shown in.
 	rows = append(rows, styleText.Render("Bottom bar"))
 	var head strings.Builder
-	head.WriteString("  " + styleFaint.Render(padRight("NAME", labelWidth)))
+	head.WriteString("  ")
+	head.WriteString(styleFaint.Render(padRight("NAME", labelWidth)))
 	head.WriteString(styleFaint.Render("VISIBILITY"))
 	rows = append(rows, head.String())
 
 	for i, item := range config.AllBarItems {
 		var row strings.Builder
-		row.WriteString(cursorMark(s.row == i+1) + styleText.Render(padRight(item.Label(), labelWidth)))
+		row.WriteString(cursorMark(s.row == i+1))
+		row.WriteString(styleText.Render(padRight(item.Label(), labelWidth)))
 		value, style := "none", styleFaint
 		if section := settings.Bar.Placement(item); section != config.SectionNone {
 			value, style = barSectionName(section), styleText
