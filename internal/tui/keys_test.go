@@ -61,4 +61,9 @@ func TestTranslateInput(t *testing.T) {
 	if !ok || got.Kind != screens.InputRune || got.Rune != 'z' {
 		t.Errorf("translateInput(z) = %v, %v; want an InputRune for z", got, ok)
 	}
+
+	got, ok = translateInput(specialKeyMsg(tea.KeyBackspace))
+	if !ok || got.Kind != screens.InputBackspace {
+		t.Errorf("translateInput(backspace) = %v, %v; want an InputBackspace", got.Kind, ok)
+	}
 }

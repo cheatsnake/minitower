@@ -5,10 +5,11 @@ that helps users secure simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
 
 ## Project status
 
-- Live screens: Users, SSH logins, System & packages, Ports & firewall.
+- Live screens: Users, SSH logins, System & packages, Ports & firewall,
+  Fail2ban.
 - Live status bar: CPU, RAM, disk, uptime, load, sessions, net rates, procs.
 - Every system change runs in the command window.
-- Next: fail2ban and journalctl monitors, then the security checklist
+- Next: the journalctl monitor, then the security checklist
   (`internal/checks`) with guided fixes.
 
 ## Commands
@@ -61,7 +62,8 @@ Dependencies point one way only:
   `NewActionRunner` 10min, keeps stderr); `Streamer`/`Stream`/`StartAction`
   stream action output; pure argv builders (`UpgradeCommand`, `RestartCommand`,
   `UpdateListsCommand`, `UFWAllowCommand`, `UFWDenyCommand`, `KillCommand`,
-  `DockerStopCommand`); `Fetcher`/`OSFetcher` (5s); collectors plus pure
+  `DockerStopCommand`, `Fail2banBanCommand`, `Fail2banUnbanCommand`);
+  `Fetcher`/`OSFetcher` (5s); collectors plus pure
   parsers. `EOLSource` caches endoflife.date (stale page on fetch failure);
   `ListsUpdated` (apt stamp, then index times); `ReadPorts` (`ss`, `ps`, ufw,
   Docker), `SystemPort`, `MatchUFW`; `Sampler`.
@@ -111,6 +113,12 @@ rule). There, arrows mark an action, enter runs it, esc goes back. Actions:
 allow/block/remove a ufw rule, kill (SIGTERM/SIGKILL), or stop a Docker
 container. Docker ports show `docker △` and never offer ufw changes that
 Docker would bypass.
+
+**Fail2ban.** The status line shows the service state and the totals; arrows
+walk the jails, enter opens a jail. The detail page shows the watched logs, the
+failed and banned counters, and the banned hosts: enter on a host unbans it.
+The actions ban a typed host (backspace deletes, enter confirms, esc cancels)
+or unban every host of the jail with one command.
 
 **Command window.** Shows the exact command and live output. Enter runs or
 closes; esc/q closes; arrows scroll. While running, keys are ignored (`q`

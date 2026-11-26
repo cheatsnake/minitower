@@ -29,6 +29,7 @@ const (
 	InputBack
 	InputRefresh
 	InputRune
+	InputBackspace // the backspace key, for editing typed text
 )
 
 // Input is a key press for the focused screen.

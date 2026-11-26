@@ -84,6 +84,19 @@ func DockerStopCommand(name string) []string {
 	return []string{"docker", "stop", name}
 }
 
+// Fail2banBanCommand returns the command that bans a host in a jail.
+func Fail2banBanCommand(jail, ip string) []string {
+	return []string{"fail2ban-client", "set", jail, "banip", ip}
+}
+
+// Fail2banUnbanCommand returns the command that unbans hosts in a
+// jail. One unbanip call takes every host, so a whole jail is unbanned
+// with one command.
+func Fail2banUnbanCommand(jail string, ips []string) []string {
+	args := []string{"fail2ban-client", "set", jail, "unbanip"}
+	return append(args, ips...)
+}
+
 // ActionEvent is one piece of a running action: an output line, or the
 // end of the command with its error.
 type ActionEvent struct {

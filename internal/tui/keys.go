@@ -19,18 +19,19 @@ const (
 	keyNextPane    = "tab"
 	keyPrevPane    = "shift+tab"
 
-	keyScreenUp       = "up"
-	keyScreenUpAlt    = "k" // the vim key
-	keyScreenDown     = "down"
-	keyScreenDownAlt  = "j" // the vim key
-	keyScreenLeft     = "left"
-	keyScreenLeftAlt  = "h" // the vim key
-	keyScreenRight    = "right"
-	keyScreenRightAlt = "l" // the vim key
-	keyScreenSelect   = "enter"
-	keyScreenSelect2  = " " // the space key
-	keyScreenBack     = "esc"
-	keyScreenRefresh  = "r"
+	keyScreenUp        = "up"
+	keyScreenUpAlt     = "k" // the vim key
+	keyScreenDown      = "down"
+	keyScreenDownAlt   = "j" // the vim key
+	keyScreenLeft      = "left"
+	keyScreenLeftAlt   = "h" // the vim key
+	keyScreenRight     = "right"
+	keyScreenRightAlt  = "l" // the vim key
+	keyScreenSelect    = "enter"
+	keyScreenSelect2   = " " // the space key
+	keyScreenBack      = "esc"
+	keyScreenRefresh   = "r"
+	keyScreenBackspace = "backspace" // edits typed text
 
 	keyModalClose      = "esc"
 	keyModalCloseAlt   = "q" // the modal close key
@@ -64,6 +65,8 @@ func translateInput(msg tea.KeyMsg) (screens.Input, bool) {
 		return screens.Input{Kind: screens.InputBack}, true
 	case keyScreenRefresh:
 		return screens.Input{Kind: screens.InputRefresh}, true
+	case keyScreenBackspace:
+		return screens.Input{Kind: screens.InputBackspace}, true
 	}
 	if msg.Type == tea.KeyRunes && len(msg.Runes) == 1 {
 		return screens.Input{Kind: screens.InputRune, Rune: msg.Runes[0]}, true
