@@ -3,6 +3,7 @@ package sys
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,7 +18,7 @@ type SSHLogin struct {
 
 // SSHLoginLimit caps the login list: only the newest logins matter
 // for the logins screen.
-const SSHLoginLimit = 30
+const SSHLoginLimit = 50
 
 // SSHServer is the state of the SSH server of this system.
 type SSHServer uint8
@@ -75,10 +76,13 @@ func ParseSSHServerState(out string) SSHServer {
 }
 
 // LatestSSHLogins returns the successful SSH logins, newest first.
-// It reads the journal of the ssh units.
+// It reads the journal of the ssh units and greps the accepted
+// logins, so the limit counts logins, not raw journal lines, and old
+// logins still show.
 func LatestSSHLogins(ctx context.Context, run Runner) ([]SSHLogin, error) {
 	out, err := run.Run(ctx, "journalctl",
-		"--no-pager", "-o", "short-iso", "-n", "2000", "-u", "ssh", "-u", "sshd")
+		"--no-pager", "-o", "short-iso", "-u", "ssh", "-u", "sshd",
+		"--grep", "Accepted", "-n", strconv.Itoa(SSHLoginLimit))
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +90,9 @@ func LatestSSHLogins(ctx context.Context, run Runner) ([]SSHLogin, error) {
 }
 
 // ParseSSHLogins parses journalctl short-iso output and returns the
-// successful SSH logins, newest first. Lines without a login are
+// successful SSH logins, newest first. The journal output order is
+// not assumed: journalctl prints the newest match first with --grep
+// and the oldest entry first without it. Lines without a login are
 // skipped, never fatal.
 func ParseSSHLogins(out string) []SSHLogin {
 	var logins []SSHLogin
@@ -95,7 +101,9 @@ func ParseSSHLogins(out string) []SSHLogin {
 			logins = append(logins, login)
 		}
 	}
-	slices.Reverse(logins) // journalctl prints the oldest entry first
+	slices.SortStableFunc(logins, func(a, b SSHLogin) int {
+		return b.When.Compare(a.When)
+	})
 	if len(logins) > SSHLoginLimit {
 		logins = logins[:SSHLoginLimit]
 	}

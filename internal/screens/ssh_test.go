@@ -44,7 +44,7 @@ const sshJournalFixture = `2026-11-21T09:15:02+0000 host sshd[1234]: Accepted pa
 func TestSSHInitLoads(t *testing.T) {
 	run := &stubRunner{answers: map[string]stubResult{
 		"systemctl is-enabled ssh sshd ssh.socket": {out: "enabled\n"},
-		"journalctl --no-pager -o short-iso -n 2000 -u ssh -u sshd": {
+		"journalctl --no-pager -o short-iso -u ssh -u sshd --grep Accepted -n 50": {
 			out: sshJournalFixture,
 		},
 	}}
@@ -164,7 +164,7 @@ func TestSSHViewStates(t *testing.T) {
 func TestSSHDisabledFullLoad(t *testing.T) {
 	s := NewSSH(&stubRunner{answers: map[string]stubResult{
 		"systemctl is-enabled ssh sshd ssh.socket": {out: "not-found\ndisabled\n", err: errors.New("exit status 1")},
-		"journalctl --no-pager -o short-iso -n 2000 -u ssh -u sshd": {
+		"journalctl --no-pager -o short-iso -u ssh -u sshd --grep Accepted -n 50": {
 			out: sshJournalFixture,
 		},
 	}})

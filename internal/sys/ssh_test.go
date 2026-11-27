@@ -83,17 +83,41 @@ func TestParseSSHLoginsEmpty(t *testing.T) {
 
 func TestParseSSHLoginsLimit(t *testing.T) {
 	var b strings.Builder
-	for i := range 40 {
-		fmt.Fprintf(&b, "2026-11-22T10:%02d:00+0000 host sshd[%d]: Accepted publickey for user%02d from 10.0.0.1 port 22 ssh2\n", i, i, i)
+	total := SSHLoginLimit + 10
+	for i := range total {
+		// Spread the logins over whole minutes.
+		fmt.Fprintf(&b, "2026-11-22T%02d:%02d:00+0000 host sshd[%d]: Accepted publickey for user%02d from 10.0.0.1 port 22 ssh2\n",
+			10+i/60, i%60, i, i)
 	}
 	logins := ParseSSHLogins(b.String())
 	if len(logins) != SSHLoginLimit {
 		t.Fatalf("got %d logins, want %d", len(logins), SSHLoginLimit)
 	}
 	// The cut keeps the newest logins, not the oldest.
-	if logins[0].User != "user39" || logins[len(logins)-1].User != "user10" {
-		t.Errorf("kept range = %q..%q, want user39..user10",
-			logins[len(logins)-1].User, logins[0].User)
+	newest := fmt.Sprintf("user%02d", total-1)
+	oldest := fmt.Sprintf("user%02d", total-SSHLoginLimit)
+	if logins[0].User != newest || logins[len(logins)-1].User != oldest {
+		t.Errorf("kept range = %q..%q, want %q..%q",
+			logins[len(logins)-1].User, logins[0].User, oldest, newest)
+	}
+}
+
+// TestParseSSHLoginsNewestFirst proves the parser sorts by time:
+// journalctl --grep prints the newest match first, while the plain
+// read prints the oldest entry first.
+func TestParseSSHLoginsNewestFirst(t *testing.T) {
+	out := "2025-01-02T10:00:00+0000 host sshd[1]: Accepted publickey for carol from 192.0.2.3 port 22 ssh2\n" +
+		"2025-03-04T10:00:00+0000 host sshd[2]: Accepted password for alice from 192.0.2.1 port 22 ssh2\n" +
+		"2025-02-03T10:00:00+0000 host sshd[3]: Accepted publickey for bob from 192.0.2.2 port 22 ssh2\n"
+	logins := ParseSSHLogins(out)
+	want := []string{"alice", "bob", "carol"}
+	if len(logins) != len(want) {
+		t.Fatalf("got %d logins, want %d", len(logins), len(want))
+	}
+	for i, user := range want {
+		if logins[i].User != user {
+			t.Errorf("logins[%d].User = %q, want %q", i, logins[i].User, user)
+		}
 	}
 }
 
@@ -175,7 +199,7 @@ func TestSSHServerStateUnknownError(t *testing.T) {
 
 func TestLatestSSHLogins(t *testing.T) {
 	run := &cmdRunner{answers: map[string]cmdResult{
-		"journalctl --no-pager -o short-iso -n 2000 -u ssh -u sshd": {out: sshJournalSample},
+		"journalctl --no-pager -o short-iso -u ssh -u sshd --grep Accepted -n 50": {out: sshJournalSample},
 	}}
 	logins, err := LatestSSHLogins(context.Background(), run)
 	if err != nil {
@@ -188,14 +212,14 @@ func TestLatestSSHLogins(t *testing.T) {
 		t.Errorf("first login = %+v, want the newest", logins[0])
 	}
 	if len(run.commands) != 1 ||
-		run.commands[0] != "journalctl --no-pager -o short-iso -n 2000 -u ssh -u sshd" {
+		run.commands[0] != "journalctl --no-pager -o short-iso -u ssh -u sshd --grep Accepted -n 50" {
 		t.Errorf("commands = %v, want one journalctl call", run.commands)
 	}
 }
 
 func TestLatestSSHLoginsError(t *testing.T) {
 	run := &cmdRunner{answers: map[string]cmdResult{
-		"journalctl --no-pager -o short-iso -n 2000 -u ssh -u sshd": {err: errors.New("journalctl failed")},
+		"journalctl --no-pager -o short-iso -u ssh -u sshd --grep Accepted -n 50": {err: errors.New("journalctl failed")},
 	}}
 	logins, err := LatestSSHLogins(context.Background(), run)
 	if err == nil {
