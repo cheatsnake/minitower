@@ -60,6 +60,7 @@ func TestAll(t *testing.T) {
 		"firewall",
 		"journal-persistent",
 		"time-sync",
+		"auto-updates",
 		"admin-user",
 		"ssh-password",
 		"ssh-root-login",

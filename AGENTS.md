@@ -10,9 +10,10 @@ that helps users secure simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
 - Live status bar: CPU, RAM, disk, uptime, load, sessions, net rates, procs.
 - Every system change runs in the command window.
 - The checklist runs the checks of `internal/checks`: the firewall,
-  journal persistence and its size cap, time sync, an admin user with
-  sudo, SSH password logins, SSH root logins, and fail2ban with an
-  sshd jail. Next: more issues on the same pattern.
+  journal persistence and its size cap, time sync, automatic security
+  updates, an admin user with sudo, SSH password logins, SSH root
+  logins, and fail2ban with an sshd jail. Next: more issues on the same
+  pattern.
 
 ## Commands
 

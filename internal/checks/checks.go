@@ -70,6 +70,7 @@ var All = []Def{
 	firewall,
 	journal,
 	timeSync,
+	autoUpdates,
 	adminUser,
 	sshPassword,
 	sshRootLogin,
