@@ -594,8 +594,11 @@ func TestChecklistGuideThroughRoot(t *testing.T) {
 	m = next.(Model)
 
 	// The checklist starts: its checks fail on the test runner, and
-	// the screen keeps the unread issues.
+	// the screen keeps the unread issues. A failed fail2ban client
+	// reads as a stopped service, so that row stands first as an
+	// open warning; the firewall is the first unread row after it.
 	m = update(m, cmd())
+	m = update(m, specialKeyMsg(tea.KeyDown))
 	m = update(m, keyMsg("enter"))
 
 	view := m.View()

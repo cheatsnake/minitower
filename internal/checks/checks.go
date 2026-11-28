@@ -68,4 +68,10 @@ type Def struct {
 // screen sorts the rows by severity and state.
 var All = []Def{
 	firewall,
+	journal,
+	timeSync,
+	adminUser,
+	sshPassword,
+	sshRootLogin,
+	fail2ban,
 }

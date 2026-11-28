@@ -2,17 +2,30 @@ package checks
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
-// fakeRunner answers every command with one canned result.
-type fakeRunner struct {
+// fakeAnswer is the canned result of one command.
+type fakeAnswer struct {
 	out string
 	err error
 }
 
+// fakeRunner answers every command with one canned result, or with
+// the answer of answers when it holds the command.
+type fakeRunner struct {
+	out     string
+	err     error
+	answers map[string]fakeAnswer
+}
+
 // Run implements sys.Runner.
 func (f *fakeRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
+	cmd := strings.TrimSpace(name + " " + strings.Join(args, " "))
+	if answer, ok := f.answers[cmd]; ok {
+		return answer.out, answer.err
+	}
 	return f.out, f.err
 }
 
@@ -43,7 +56,17 @@ func TestAll(t *testing.T) {
 			}
 		}
 	}
-	if !ids["firewall"] {
-		t.Error("the firewall issue should be registered")
+	for _, id := range []string{
+		"firewall",
+		"journal-persistent",
+		"time-sync",
+		"admin-user",
+		"ssh-password",
+		"ssh-root-login",
+		"fail2ban-sshd",
+	} {
+		if !ids[id] {
+			t.Errorf("the %s issue should be registered", id)
+		}
 	}
 }

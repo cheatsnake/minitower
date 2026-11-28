@@ -3,6 +3,7 @@ package sys
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -94,5 +95,36 @@ func TestListUsersError(t *testing.T) {
 	}
 	if users != nil {
 		t.Errorf("users = %v, want nil", users)
+	}
+}
+
+func TestParseGroupMembers(t *testing.T) {
+	out := "sudo:x:27:alice,bob\n" +
+		"broken line\n" +
+		"sudo:x:27:\n"
+	members := ParseGroupMembers(out)
+	if want := []string{"alice", "bob"}; !slices.Equal(members, want) {
+		t.Errorf("members = %v, want %v", members, want)
+	}
+}
+
+func TestGroupMembers(t *testing.T) {
+	run := &fakeRunner{out: "sudo:x:27:alice,bob\n"}
+	members, err := GroupMembers(context.Background(), run, "sudo")
+	if err != nil {
+		t.Fatalf("group members: %v", err)
+	}
+	if len(members) != 2 {
+		t.Errorf("members = %v, want two", members)
+	}
+	if len(run.commands) != 1 || run.commands[0] != "getent group sudo" {
+		t.Errorf("commands = %v, want one getent group sudo", run.commands)
+	}
+}
+
+func TestGroupMembersError(t *testing.T) {
+	run := &fakeRunner{err: errors.New("getent failed")}
+	if _, err := GroupMembers(context.Background(), run, "sudo"); err == nil {
+		t.Error("an error should pass through")
 	}
 }

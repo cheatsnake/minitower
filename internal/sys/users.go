@@ -79,3 +79,33 @@ func realName(gecos string) string {
 	}
 	return gecos
 }
+
+// GroupMembers returns the user names of one system group. A missing
+// group is an error, so the caller can tell it apart from an empty
+// group.
+func GroupMembers(ctx context.Context, run Runner, group string) ([]string, error) {
+	out, err := run.Run(ctx, "getent", "group", group)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGroupMembers(out), nil
+}
+
+// ParseGroupMembers parses getent group output: the member names
+// follow the third colon, separated by commas. Broken lines are
+// skipped, never fatal.
+func ParseGroupMembers(out string) []string {
+	var members []string
+	for line := range strings.SplitSeq(out, "\n") {
+		fields := strings.Split(line, ":")
+		if len(fields) < 4 {
+			continue
+		}
+		for name := range strings.SplitSeq(fields[3], ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				members = append(members, name)
+			}
+		}
+	}
+	return members
+}
