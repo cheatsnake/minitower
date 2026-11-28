@@ -34,6 +34,9 @@ func TestNewRow(t *testing.T) {
 			t.Errorf("screen %d title = %q, want %q", i+1, row[i].Title(), want)
 		}
 	}
+	if _, ok := row[0].(*Checklist); !ok {
+		t.Error("screen 1 should be the live checklist screen")
+	}
 	if _, ok := row[1].(*SSH); !ok {
 		t.Error("screen 2 should be the live SSH logins screen")
 	}

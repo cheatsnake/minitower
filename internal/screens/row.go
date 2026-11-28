@@ -1,8 +1,8 @@
 package screens
 
 import (
+	"github.com/cheatsnake/minitower/internal/checks"
 	"github.com/cheatsnake/minitower/internal/sys"
-	"github.com/cheatsnake/minitower/internal/view"
 )
 
 // Deps carries the environment that screens use.
@@ -22,29 +22,8 @@ type Deps struct {
 
 // NewRow returns the seven screens of the screen row, in order.
 func NewRow(deps Deps) []Screen {
-	soon := view.Faint("(live data arrives in a later phase)")
 	return []Screen{
-		NewPlaceholder("Security checklist",
-			view.Text("This screen lists the security issues of this system."),
-			view.Text("Critical issues show in red. other issues show in yellow."),
-			view.Text("Select an issue to see why it matters and how to fix it."),
-			view.Row(),
-			view.Faint("Example rows:"),
-			view.Row(
-				view.Span{Text: "✗ ", Style: view.StyleCritical},
-				view.Span{Text: "SSH: password login is on", Style: view.StyleText},
-			),
-			view.Row(
-				view.Span{Text: "△ ", Style: view.StyleWarning},
-				view.Span{Text: "journalctl: logs are not kept", Style: view.StyleText},
-			),
-			view.Row(
-				view.Span{Text: "✓ ", Style: view.StyleOK},
-				view.Span{Text: "ufw: firewall is active (solved items go down)", Style: view.StyleText},
-			),
-			view.Row(),
-			soon,
-		),
+		NewChecklist(deps.Run, deps.Act, checks.All),
 		NewSSH(deps.Run),
 		NewSystem(deps.Run, deps.Act, deps.EOL),
 		NewPorts(deps.Run, deps.Act),

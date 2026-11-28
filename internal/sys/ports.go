@@ -498,24 +498,34 @@ func ReadPorts(ctx context.Context, run Runner) PortsRead {
 	case !IsCommandMissing(dockerErr):
 		read.DockerErr = dockerErr
 	}
-	read.UFW, read.UFWErr = readUFW(ctx, run)
+	read.UFW, read.UFWErr = ReadUFW(ctx, run)
 	sortPorts(read.Ports)
 	return read
 }
 
-// readUFW reads the firewall state. A missing command is a plain
+// ReadUFW reads the firewall state. A missing command is a plain
 // state, and a read without root keeps its own reason.
-func readUFW(ctx context.Context, run Runner) (UFWStatus, error) {
+func ReadUFW(ctx context.Context, run Runner) (UFWStatus, error) {
 	out, err := run.Run(ctx, "ufw", "status", "verbose")
 	if err != nil && IsCommandMissing(err) {
 		return UFWStatus{State: UFWMissing}, nil
 	}
 	status := ParseUFWStatus(out)
 	if status.State == UFWUnknown && err != nil {
-		if strings.Contains(strings.ToLower(out), "root") {
+		// ufw refuses every state read without root and tells it on
+		// stderr, which reads drop. The reason in the output wins; a
+		// blind failure of a non-root account means the same.
+		if strings.Contains(strings.ToLower(out), "root") || !runningAsRoot(ctx, run) {
 			return status, errors.New("ufw needs root")
 		}
 		return status, err
 	}
 	return status, nil
+}
+
+// runningAsRoot reports whether this process runs as root. A cheap
+// account probe answers it where a failed command cannot.
+func runningAsRoot(ctx context.Context, run Runner) bool {
+	out, err := run.Run(ctx, "id", "-u")
+	return err == nil && strings.TrimSpace(out) == "0"
 }

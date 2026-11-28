@@ -5,11 +5,12 @@ that helps users secure simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
 
 ## Project status
 
-- Live screens: Users, SSH logins, System & packages, Ports & firewall,
-  Fail2ban, Journal.
+- Live screens: Checklist, SSH logins, System & packages, Ports &
+  firewall, Users, Fail2ban, Journal.
 - Live status bar: CPU, RAM, disk, uptime, load, sessions, net rates, procs.
 - Every system change runs in the command window.
-- Next: the security checklist (`internal/checks`) with guided fixes.
+- The checklist runs the checks of `internal/checks`; one issue lives
+  there (the firewall). Next: more issues on the same pattern.
 
 ## Commands
 
@@ -53,9 +54,15 @@ Dependencies point one way only:
   outside `internal/pkg`.
 - `internal/view` — neutral render model (`Style`, `Span`, `Line`, `Frame`);
   imports nothing.
+- `internal/checks` — the security issues of the checklist. `Def`: `ID`,
+  `Title`, `Severity` (critical/warning), `Why`, `Steps` (description,
+  argv, needs root), `Detect(ctx, sys.Runner) (Finding, error)`; the
+  explicit `All` registry; one file per issue plus its fixture tests.
 - `internal/screens` — screen state machines, one file per screen. `screen.go`:
   `Screen`, `Msg`, `Cmd`, `Input`, `Tick`, `Focus`. `action.go`: shared
-  command-window state (`actionRun`, `ActionView`, `ActionState`). `select.go`:
+  command-window state (`actionRun`, `ActionView`, `ActionState`).
+  `checklist.go`: the checklist screen and its guide-window model
+  (`GuideView`, `GuideStep`). `select.go`:
   selection bar. `tabbar.go`: pinned tabs. `row.go`: `NewRow`.
 - `internal/sys` — all system reads. `Runner`/`OSRunner` (5s;
   `NewActionRunner` 10min, keeps stderr); `Streamer`/`Stream`/`StartAction`
@@ -65,11 +72,12 @@ Dependencies point one way only:
   `Fetcher`/`OSFetcher` (5s); collectors plus pure
   parsers. `EOLSource` caches endoflife.date (stale page on fetch failure);
   `ListsUpdated` (apt stamp, then index times); `ReadPorts` (`ss`, `ps`, ufw,
-  Docker), `SystemPort`, `MatchUFW`; `ReadJournal`/`ReadJournalContext`
+  Docker), `ReadUFW` (state read with a root probe for blind failures),
+  `SystemPort`, `MatchUFW`; `ReadJournal`/`ReadJournalContext`
   (error list, PID 1 access probe); `Sampler`.
 - `internal/tui` — root model, pane grid, status bar, settings modal, command
-  window (`actionmodal.go`), focus sync, key translation, `view.Frame`
-  renderer, 1s clock, message routing.
+  window (`actionmodal.go`), guide window (`guidemodal.go`), focus sync, key
+  translation, `view.Frame` renderer, 1s clock, message routing.
 
 ### Runtime data flow
 
@@ -88,6 +96,10 @@ Dependencies point one way only:
 - A screen with an action returns `ActionView()`. The root overlays the command
   window and gives it the keys: enter/esc become `InputSelect`/`InputBack`;
   arrows and `j`/`k` scroll.
+- A screen with a guide returns `GuideView()`. The root overlays the guide
+  window and gives it the keys: arrows and `j`/`k` become `InputUp`/`InputDown`,
+  enter becomes `InputSelect`, esc and `q` become `InputBack`. While both
+  windows show, the command window sits on top and owns the keys.
 
 ### Key bindings
 
@@ -101,6 +113,11 @@ Dependencies point one way only:
 | `p`                               | cycle the layout (1 → 2 → 4 panes) |
 | `s`                               | open settings (`esc`/`q` closes)   |
 | `q` / `ctrl+c`                    | close the app                      |
+
+**Checklist.** One row per security issue, sorted: open critical first, open
+warnings next, unread checks after them, solved rows last and dim. Arrows walk,
+enter opens the guide window of one issue, `r` runs every check again. The
+cursor stays on its issue when the list re-sorts after a fix.
 
 **System & packages.** Every persistent line is a row: arrows walk, right opens
 a section, left/esc closes, enter runs a section (all items) or one row. Status
@@ -127,6 +144,13 @@ read the system journal, so an empty list is never mistaken for a healthy one.
 **Command window.** Shows the exact command and live output. Enter runs or
 closes; esc/q closes; arrows scroll. While running, keys are ignored (`q`
 waits, `ctrl+c` still quits). A failure shows the last printed line.
+
+**Guide window.** Shows the issue, its current state, why it matters, and the
+fix steps. Arrows and `j`/`k` mark a step, enter opens the command window for
+the marked step's command, esc/q goes back to the list. Steps that need root
+say so next to the command; a step without a command explains itself and runs
+nothing. When the steps run taller than the window, they scroll around the
+marked step.
 
 ## Code style
 
@@ -195,14 +219,18 @@ waits, `ctrl+c` still quits). A failure shows the last printed line.
 4. State-machine tests with a fake runner.
 5. `make fmt lint test build`.
 
-## How to add a security issue (checklist phase)
+## How to add a security issue (checklist)
 
-- Add a `checks.Def` in `internal/checks`: `ID`, `Title`, `Severity` (critical
-  → red, warning → yellow), `Why` (simple English), `Steps` (description,
-  command, needs root), `Detect(ctx, sys.Runner) (Finding, error)`.
+- Add a `checks.Def` in `internal/checks`: `ID`, `Title` (the action, e.g.
+  "Turn the firewall on"), `Severity` (critical → red, warning → yellow),
+  `Why` (simple English), `Steps` (description, command argv, needs root;
+  an empty argv marks a manual step), `Detect(ctx, sys.Runner)
+  (Finding, error)`. One file per issue.
 - Register it in the explicit `checks.All`; no `init()` magic.
-- Test `Detect` with a fake `Runner` and fixture output.
+- Test `Detect` with a fake `Runner` and fixture output: solved, open,
+  unread (command missing, needs root, broken output).
+- Nothing else: the screen runs every `Def` in `All`, sorts open issues
+  critical first, then warnings, then unread, then solved (dim) at the
+  bottom, and keeps its cursor on the same issue across reloads.
 - Guided fixes use the same `actionRun`/`sys.Streamer` window as System &
-  packages.
-- Sort open issues critical first, then warnings, then solved (dim) at the
-  bottom.
+  packages. The guide window (`GuideView`) comes from the issue data.

@@ -149,6 +149,12 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if action, owner, ok := m.actionWindow(); ok {
 		return m.handleActionKey(msg, action, owner)
 	}
+	if _, owner, ok := m.guideWindow(); ok {
+		// No command window can be open now: a guide holds the keys
+		// until it closes.
+		m.actionScroll = 0
+		return m.handleGuideKey(msg, owner)
+	}
 	// No command window: a scroll left by the last one means nothing.
 	m.actionScroll = 0
 	switch msg.String() {
@@ -268,6 +274,26 @@ func (m Model) sendActionKey(owner int, input screens.Input) (tea.Model, tea.Cmd
 	return next, cmd
 }
 
+// handleGuideKey handles keys while a guide window is open. The window
+// owns the keys: the arrows and j/k walk the fix steps, enter runs the
+// marked one, esc (and q) close the window, and every other key waits.
+func (m Model) handleGuideKey(msg tea.KeyMsg, owner int) (tea.Model, tea.Cmd) {
+	var input screens.Input
+	switch msg.String() {
+	case keyScreenUp, keyScreenUpAlt:
+		input = screens.Input{Kind: screens.InputUp}
+	case keyScreenDown, keyScreenDownAlt:
+		input = screens.Input{Kind: screens.InputDown}
+	case keyScreenSelect, keyScreenSelect2:
+		input = screens.Input{Kind: screens.InputSelect}
+	case keyScreenBack, keyQuit:
+		input = screens.Input{Kind: screens.InputBack}
+	default:
+		return m, nil
+	}
+	return m.sendInput(owner, input)
+}
+
 // actionViewer is a screen with a command window: a pending action, a
 // running command, or its result.
 type actionViewer interface {
@@ -287,6 +313,27 @@ func (m Model) actionWindow() (screens.ActionView, int, bool) {
 	}
 	action, open := viewer.ActionView()
 	return action, index, open
+}
+
+// guideViewer is a screen with a guide window: the issue guide of the
+// checklist.
+type guideViewer interface {
+	GuideView() (screens.GuideView, bool)
+}
+
+// guideWindow returns the guide window of the focused screen and its
+// screen index.
+func (m Model) guideWindow() (screens.GuideView, int, bool) {
+	index := m.focusedScreen()
+	if index < 0 {
+		return screens.GuideView{}, 0, false
+	}
+	viewer, ok := m.screens[index].(guideViewer)
+	if !ok {
+		return screens.GuideView{}, 0, false
+	}
+	guide, open := viewer.GuideView()
+	return guide, index, open
 }
 
 // focusedScreen returns the screen row index of the focused pane, or
@@ -460,6 +507,9 @@ func (m Model) View() string {
 	if m.modalOpen {
 		view = m.viewModal(view)
 	}
+	if guide, _, ok := m.guideWindow(); ok {
+		view = m.viewGuideModal(view, guide)
+	}
 	if action, _, ok := m.actionWindow(); ok {
 		view = m.viewActionModal(view, action)
 	}
@@ -501,6 +551,14 @@ func (m Model) viewModal(base string) string {
 	top := (m.height - lipgloss.Height(box)) / 2
 	left := (m.width - lipgloss.Width(box)) / 2
 	return Overlay(base, box, top, left)
+}
+
+// viewGuideModal draws the guide window over the rendered view.
+func (m Model) viewGuideModal(base string, guide screens.GuideView) string {
+	box := renderGuideModal(guide, m.width, m.height)
+	top := (m.height - lipgloss.Height(box)) / 2
+	left := (m.width - lipgloss.Width(box)) / 2
+	return Overlay(base, box, max(top, 0), max(left, 0))
 }
 
 // viewActionModal draws the command window over the rendered view.

@@ -221,6 +221,35 @@ func TestReadPortsWithoutRoot(t *testing.T) {
 	}
 }
 
+func TestReadUFWWithoutRootProbe(t *testing.T) {
+	// ufw fails blind: its root complaint goes to stderr, which reads
+	// drop. The account probe names the reason.
+	run := &cmdRunner{answers: map[string]cmdResult{
+		"ufw status verbose": {err: errors.New("exit status 1")},
+		"id -u":              {out: "1000\n"},
+	}}
+	status, err := ReadUFW(t.Context(), run)
+	if status.State != UFWUnknown {
+		t.Fatalf("state = %v, want unknown", status.State)
+	}
+	if err == nil || err.Error() != "ufw needs root" {
+		t.Fatalf("err = %v, want the root hint from the probe", err)
+	}
+}
+
+func TestReadUFWRootKeepsOwnError(t *testing.T) {
+	// A root account meets no root wall: the blind failure is ufw's
+	// own, so the read keeps its error.
+	run := &cmdRunner{answers: map[string]cmdResult{
+		"ufw status verbose": {err: errors.New("exit status 1")},
+		"id -u":              {out: "0\n"},
+	}}
+	_, err := ReadUFW(t.Context(), run)
+	if err == nil || err.Error() != "exit status 1" {
+		t.Fatalf("err = %v, want the raw error of a root read", err)
+	}
+}
+
 func TestParseUFWStatus(t *testing.T) {
 	status := ParseUFWStatus(ufwFixture)
 	if status.State != UFWActive {

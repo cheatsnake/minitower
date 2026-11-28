@@ -405,6 +405,218 @@ func TestActionWindowCloseRestoresKeys(t *testing.T) {
 	}
 }
 
+// guideRecordingScreen is a recordingScreen with a guide window.
+type guideRecordingScreen struct {
+	recordingScreen
+	guide screens.GuideView
+	open  bool
+}
+
+// GuideView implements the root's guide window check.
+func (g *guideRecordingScreen) GuideView() (screens.GuideView, bool) {
+	return g.guide, g.open
+}
+
+// Update records the message and returns the wrapper itself, so the
+// root keeps seeing the GuideView method of the wrapper.
+func (g *guideRecordingScreen) Update(msg screens.Msg) (screens.Screen, screens.Cmd) {
+	_, cmd := g.recordingScreen.Update(msg)
+	return g, cmd
+}
+
+// newGuideModel returns a root with one screen that shows a guide
+// window.
+func newGuideModel(t *testing.T, guide screens.GuideView) (Model, *guideRecordingScreen) {
+	t.Helper()
+	rec := &guideRecordingScreen{
+		recordingScreen: recordingScreen{title: "Guide"},
+		guide:           guide,
+		open:            true,
+	}
+	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	return New(config.Default(), store, []screens.Screen{rec}, errRunner{}), rec
+}
+
+func TestGuideWindowShowsOverView(t *testing.T) {
+	m, _ := newGuideModel(t, guideFixture())
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	view := m.View()
+	for _, want := range []string{
+		"Turn the firewall on",
+		"✗ ufw is installed but off",
+		"$ ufw enable",
+		"enter: run the marked step · esc: back",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("window lost %q: %q", want, view)
+		}
+	}
+	if w, h := lipgloss.Width(view), lipgloss.Height(view); w != 100 || h != 30 {
+		t.Errorf("view = %dx%d, want 100x30 with the window open", w, h)
+	}
+}
+
+func TestGuideWindowOwnsKeys(t *testing.T) {
+	m, rec := newGuideModel(t, guideFixture())
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// Grid keys wait while the window is open.
+	m = update(m, specialKeyMsg(tea.KeyTab), keyMsg("p"), keyMsg("s"), keyMsg("["))
+	if len(rec.inputs) != 0 {
+		t.Errorf("a grid key reached the screen: %v", rec.inputs)
+	}
+	if m.Settings().Layout != config.LayoutSingle || m.ModalOpen() || m.Page() != 1 {
+		t.Errorf("grid state changed: layout %q, modal %v, page %d",
+			m.Settings().Layout, m.ModalOpen(), m.Page())
+	}
+
+	// The arrows, the vim keys, and enter reach the owning screen.
+	m = update(m,
+		specialKeyMsg(tea.KeyUp), keyMsg("k"),
+		specialKeyMsg(tea.KeyDown), keyMsg("j"),
+		specialKeyMsg(tea.KeyEnter), keyMsg(" "),
+	)
+	want := []screens.Input{
+		{Kind: screens.InputUp},
+		{Kind: screens.InputUp},
+		{Kind: screens.InputDown},
+		{Kind: screens.InputDown},
+		{Kind: screens.InputSelect},
+		{Kind: screens.InputSelect},
+	}
+	if !reflect.DeepEqual(rec.inputs, want) {
+		t.Errorf("inputs = %v, want %v", rec.inputs, want)
+	}
+}
+
+func TestGuideWindowQDoesNotQuit(t *testing.T) {
+	m, rec := newGuideModel(t, guideFixture())
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	next, cmd := m.Update(keyMsg("q"))
+	m = next.(Model)
+	if cmd != nil {
+		if _, ok := cmd().(tea.QuitMsg); ok {
+			t.Error("q should not quit while a guide window is open")
+		}
+	}
+	want := []screens.Input{{Kind: screens.InputBack}}
+	if !reflect.DeepEqual(rec.inputs, want) {
+		t.Errorf("inputs = %v, want q to close the window", rec.inputs)
+	}
+
+	// ctrl+c still quits.
+	if _, cmd := m.Update(specialKeyMsg(tea.KeyCtrlC)); cmd == nil {
+		t.Error("ctrl+c should quit with an open guide window")
+	}
+}
+
+func TestGuideWindowCloseRestoresKeys(t *testing.T) {
+	m, rec := newGuideModel(t, guideFixture())
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// The screen closes its window on esc: the grid takes the keys
+	// back.
+	rec.open = false
+	m = update(m, specialKeyMsg(tea.KeyEsc))
+	m = update(m, keyMsg("s"))
+	if !m.ModalOpen() {
+		t.Error("settings should open once the window is gone")
+	}
+}
+
+// actionGuideRecordingScreen is a recordingScreen with both a command
+// window and a guide window, like the checklist while a fix runs.
+type actionGuideRecordingScreen struct {
+	actionRecordingScreen
+	guide screens.GuideView
+}
+
+// GuideView implements the root's guide window check.
+func (a *actionGuideRecordingScreen) GuideView() (screens.GuideView, bool) {
+	return a.guide, true
+}
+
+// Update records the message and returns the wrapper itself, so the
+// root keeps seeing both window methods of the wrapper.
+func (a *actionGuideRecordingScreen) Update(msg screens.Msg) (screens.Screen, screens.Cmd) {
+	_, cmd := a.recordingScreen.Update(msg)
+	return a, cmd
+}
+
+func TestActionWindowSitsAboveGuide(t *testing.T) {
+	rec := &actionGuideRecordingScreen{
+		actionRecordingScreen: actionRecordingScreen{
+			recordingScreen: recordingScreen{title: "Fix"},
+			action: screens.ActionView{
+				Title:   "Turn the firewall on.",
+				Command: "ufw enable",
+				State:   screens.ActionPending,
+			},
+			open: true,
+		},
+		guide: guideFixture(),
+	}
+	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	m := New(config.Default(), store, []screens.Screen{rec}, errRunner{})
+	m = update(m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	// The command window owns the keys while both windows show: the
+	// arrows scroll the output, and the guide sees nothing.
+	m = update(m, specialKeyMsg(tea.KeyUp), specialKeyMsg(tea.KeyDown))
+	if len(rec.inputs) != 0 {
+		t.Fatalf("an arrow reached the screen: %v", rec.inputs)
+	}
+
+	// Enter reaches the screen once, through the command window.
+	m = update(m, specialKeyMsg(tea.KeyEnter))
+	want := []screens.Input{{Kind: screens.InputSelect}}
+	if !reflect.DeepEqual(rec.inputs, want) {
+		t.Fatalf("inputs = %v, want %v", rec.inputs, want)
+	}
+
+	// The command window closes: the guide window takes the keys.
+	rec.open = false
+	m = update(m, specialKeyMsg(tea.KeyUp))
+	want = []screens.Input{
+		{Kind: screens.InputSelect},
+		{Kind: screens.InputUp},
+	}
+	if !reflect.DeepEqual(rec.inputs, want) {
+		t.Fatalf("inputs = %v, want the guide to own the keys: %v", rec.inputs, want)
+	}
+}
+
+func TestChecklistGuideThroughRoot(t *testing.T) {
+	m := newTestModel(t)
+	next, cmd := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = next.(Model)
+
+	// The checklist starts: its checks fail on the test runner, and
+	// the screen keeps the unread issues.
+	m = update(m, cmd())
+	m = update(m, keyMsg("enter"))
+
+	view := m.View()
+	for _, want := range []string{
+		"Turn the firewall on",
+		"cannot read the state",
+		"$ apt-get install --yes ufw (needs root)",
+		"enter: run the marked step · esc: back",
+	} {
+		if !strings.Contains(view, want) {
+			t.Errorf("guide lost %q: %q", want, view)
+		}
+	}
+
+	// Esc closes the guide: the list shows again.
+	m = update(m, specialKeyMsg(tea.KeyEsc))
+	if strings.Contains(m.View(), "Fix steps") {
+		t.Error("esc should close the guide window")
+	}
+}
+
 func TestSaveCommandWritesFile(t *testing.T) {
 	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
 	m := New(config.Default(), store, screens.NewRow(screens.Deps{Run: errRunner{}}), errRunner{})
