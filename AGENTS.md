@@ -133,11 +133,10 @@ allow/block/remove a ufw rule, kill (SIGTERM/SIGKILL), or stop a Docker
 container. Docker ports show `docker △` and never offer ufw changes that
 Docker would bypass.
 
-**Fail2ban.** The status line shows the service state and the totals; arrows
-walk the jails, enter opens a jail. The detail page shows the watched logs, the
-failed and banned counters, and the banned hosts: enter on a host unbans it.
-The actions ban a typed host (backspace deletes, enter confirms, esc cancels)
-or unban every host of the jail with one command.
+**Fail2ban.** Arrows walk the jails, enter opens a jail. The detail page shows
+the watched logs, the failed and banned counters, and the banned hosts: enter
+on a host unbans it. The actions ban a typed host (backspace deletes, enter
+confirms, esc cancels) or unban every host of the jail with one command.
 
 **Journal.** Arrows walk the error messages, enter opens one with the last
 lines of its unit, esc goes back. The screen warns when the account cannot

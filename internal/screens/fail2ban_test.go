@@ -114,7 +114,6 @@ func TestFail2banTableView(t *testing.T) {
 	frame := f.View(80, 24)
 	joined := frameText(frame)
 	for _, want := range []string{
-		"fail2ban is active: 2 jails, 2 hosts banned.",
 		"JAIL", "BANNED", "TOTAL", "FAILED",
 		"sshd", "2", "345", "6",
 		"recidive", "2", "0",
@@ -122,6 +121,10 @@ func TestFail2banTableView(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Errorf("view lost %q: %q", want, joined)
 		}
+	}
+	// A running service shows no success line.
+	if strings.Contains(joined, "fail2ban is active") {
+		t.Errorf("view kept the fail2ban success line: %q", joined)
 	}
 
 	// The focused pane paints the cursor row as a bar.
@@ -372,10 +375,13 @@ func TestFail2banViewStates(t *testing.T) {
 	}}, nil)
 	f.Update(f.Init()())
 	joined = frameText(f.View(40, 10))
-	for _, want := range []string{"fail2ban is active.", "Cannot read the jails.", "Press r to try again."} {
+	for _, want := range []string{"Cannot read the jails.", "Press r to try again."} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("refused view lost %q: %q", want, joined)
 		}
+	}
+	if strings.Contains(joined, "fail2ban is active") {
+		t.Errorf("refused view kept the success line: %q", joined)
 	}
 
 	// A server without jails says so.

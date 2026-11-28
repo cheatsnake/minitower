@@ -168,7 +168,6 @@ func TestPortsTableView(t *testing.T) {
 	frame := p.View(80, 24)
 	joined := frameText(frame)
 	for _, want := range []string{
-		"Firewall: ufw is active.",
 		"Apps (3)", "System (1)",
 		"PORT", "ADDRESS", "PROTO", "STATE", "FIREWALL", "PROCESS",
 		"3000", "0.0.0.0", "node (1234)", "open",
@@ -179,10 +178,14 @@ func TestPortsTableView(t *testing.T) {
 			t.Errorf("view lost %q: %q", want, joined)
 		}
 	}
+	// A healthy firewall shows no success line.
+	if strings.Contains(joined, "ufw is active") {
+		t.Errorf("view kept the firewall success line: %q", joined)
+	}
 	// The tab row is a strip of solid chips: the active one on the
 	// selected background with a mark, the inactive one on the bar
 	// background.
-	tabs := frame.Lines[1]
+	tabs := frame.Lines[0]
 	if tabs[0].Text != " Apps (3) " || tabs[0].Style != view.StyleTabActive {
 		t.Errorf("active tab = %+v", tabs[0])
 	}

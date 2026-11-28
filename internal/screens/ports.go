@@ -389,7 +389,10 @@ func (p *Ports) View(width, height int) view.Frame {
 
 // tableView renders the tab row and the port table of the active tab.
 func (p *Ports) tableView(width, height int) view.Frame {
-	head := []view.Line{p.firewallLine()}
+	var head []view.Line
+	if line := p.firewallLine(); line != nil {
+		head = append(head, line)
+	}
 	if p.dockerErr != nil {
 		head = append(head, view.Faint("Cannot read Docker ports: "+p.dockerErr.Error()))
 	}
@@ -524,14 +527,12 @@ func detailLine(label, value string) view.Line {
 	)
 }
 
-// firewallLine renders the firewall summary above the table.
+// firewallLine renders the firewall state above the table. A working
+// firewall needs no line; only problems do.
 func (p *Ports) firewallLine() view.Line {
 	switch p.fw.State {
 	case sys.UFWActive:
-		return view.Row(
-			view.Span{Text: "✓ ", Style: view.StyleOK},
-			view.Span{Text: "Firewall: ufw is active.", Style: view.StyleOK},
-		)
+		return nil
 	case sys.UFWInactive:
 		return view.Warning("△ Firewall: ufw is inactive. Every open port is reachable.")
 	case sys.UFWMissing:

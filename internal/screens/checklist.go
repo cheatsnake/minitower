@@ -458,7 +458,7 @@ func (c *Checklist) summaryLine() view.Line {
 	}
 	switch {
 	case critical > 0:
-		text := fmt.Sprintf("✗ %s open: %d critical, %d warning.",
+		text := fmt.Sprintf("%s open: %d critical, %d warning.",
 			checklistCount(critical+warning, "issue"), critical, warning)
 		if unread > 0 {
 			text += fmt.Sprintf(" %d could not be read.", unread)

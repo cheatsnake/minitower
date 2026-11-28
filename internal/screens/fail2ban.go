@@ -428,7 +428,6 @@ func (f *Fail2ban) View(width, height int) view.Frame {
 	}
 	if f.read.JailsErr != nil {
 		return view.New(
-			f.serviceLine(),
 			view.Critical("Cannot read the jails."),
 			view.Faint(f.read.JailsErr.Error()),
 			view.Faint("Press r to try again."),
@@ -443,32 +442,29 @@ func (f *Fail2ban) View(width, height int) view.Frame {
 	return f.tableView(width, height)
 }
 
-// tableView renders the service line and the jail table. The cursor
-// row scrolls into view.
+// tableView renders the jail table. The cursor row scrolls into view.
 func (f *Fail2ban) tableView(width, height int) view.Frame {
-	head := []view.Line{f.serviceLine()}
 	jails := f.read.Jails
 	if len(jails) == 0 {
-		return view.New(append(head, view.Faint("No jails are enabled."))...)
+		return view.New(view.Faint("No jails are enabled."))
 	}
 
 	layout := layoutTable(fail2banColumns, fail2banTableRows(jails), width)
 	bottom := f.noteLines()
-	bodyHeight := height - len(head) - layout.header - len(bottom)
+	bodyHeight := height - layout.header - len(bottom)
 	if bodyHeight < 1 {
 		// No room for rows: show only the pinned lines.
-		return view.New(append(head, layout.lines[:layout.header]...)...)
+		return view.New(layout.lines[:layout.header]...)
 	}
 	offset, first, last := scrollTable(layout, f.offset, f.cursor, bodyHeight)
 	f.offset = offset
 
-	lines := make([]view.Line, 0, len(head)+layout.header+bodyHeight+len(bottom))
-	lines = append(lines, head...)
+	lines := make([]view.Line, 0, layout.header+bodyHeight+len(bottom))
 	lines = append(lines, layout.lines[:layout.header]...)
 	lines = append(lines, layout.windowLines(first, last)...)
 	if f.focused && f.cursor >= first && f.cursor < last {
 		// A focused pane paints the cursor row as a full-width bar.
-		base := len(head) + layout.header + (layout.starts[f.cursor] - layout.starts[first])
+		base := layout.header + (layout.starts[f.cursor] - layout.starts[first])
 		selectedLines(lines, base, base+layout.rowHeight(f.cursor)-1, width)
 	}
 	lines = append(lines, bottom...)
@@ -591,37 +587,6 @@ func (f *Fail2ban) noteLines() []view.Line {
 		return []view.Line{view.OK("✓ " + f.note)}
 	}
 	return nil
-}
-
-// serviceLine renders the fail2ban service state and its totals.
-func (f *Fail2ban) serviceLine() view.Line {
-	if f.read.State != sys.Fail2banActive {
-		return view.Faint("fail2ban state unknown.")
-	}
-	text := "fail2ban is active"
-	if f.read.JailsErr == nil {
-		text += ": " + fail2banCountText(len(f.read.Jails), "jail")
-		if total, known := f.bannedTotal(); known {
-			text += ", " + fail2banCountText(total, "host") + " banned"
-		}
-	}
-	return view.Row(
-		view.Span{Text: "✓ ", Style: view.StyleOK},
-		view.Span{Text: text + ".", Style: view.StyleOK},
-	)
-}
-
-// bannedTotal counts the hosts banned now. It reports false when a
-// jail hides its count.
-func (f *Fail2ban) bannedTotal() (int, bool) {
-	total := 0
-	for _, jail := range f.read.Jails {
-		if jail.Err != nil {
-			return 0, false
-		}
-		total += jail.NowBanned
-	}
-	return total, true
 }
 
 // fail2banCountText names a count with its noun: "1 jail", "2 jails".
