@@ -163,6 +163,7 @@ type System struct {
 	run        sys.Runner   // the reads
 	act        sys.Streamer // the actions that change the system
 	eol        sys.EOLResolver
+	lists      sys.ListsRecorder // the last package list update through the app
 	info       sys.OSInfo
 	infoErr    error
 	eolDate    time.Time // support end of the running distro version
@@ -171,9 +172,8 @@ type System struct {
 	restartErr error // needrestart did not run; the check is basic
 	updates    []sys.PackageUpdate
 	updatesErr error
-	listsAt    time.Time // when the package indexes were last refreshed
-	listsKnown bool      // false when their age could not be read
-	listsErr   error     // the age read failed; it shows as unknown
+	listsAt    time.Time // when the package lists were last refreshed
+	listsKnown bool      // false when no refresh is on record
 
 	packagesOpen bool // the package list shows its rows
 	servicesOpen bool // the service list shows its rows
@@ -191,14 +191,15 @@ type System struct {
 }
 
 // NewSystem returns a System & packages screen that reads with run,
-// runs actions with act, and resolves support ends with eol. A nil
-// act reuses run when it can stream, and a nil eol leaves the support
-// end unknown.
-func NewSystem(run sys.Runner, act sys.Streamer, eol sys.EOLResolver) *System {
+// runs actions with act, resolves support ends with eol, and keeps the
+// last package list update in lists. A nil act reuses run when it can
+// stream, a nil eol leaves the support end unknown, and a nil lists
+// leaves the date of the last update unknown.
+func NewSystem(run sys.Runner, act sys.Streamer, eol sys.EOLResolver, lists sys.ListsRecorder) *System {
 	if act == nil {
 		act, _ = run.(sys.Streamer)
 	}
-	return &System{run: run, act: act, eol: eol}
+	return &System{run: run, act: act, eol: eol, lists: lists}
 }
 
 // Title implements Screen.
@@ -226,14 +227,13 @@ type systemLoaded struct {
 	updatesErr error
 	listsAt    time.Time
 	listsKnown bool
-	listsErr   error
 }
 
 // loadSystem returns a command that reads the system identity, the
-// support end, the restart state, the pending upgrades, and the age
-// of the package indexes. The support end may read a web API, so it
-// runs here in the background, never in View.
-func loadSystem(run sys.Runner, eol sys.EOLResolver) Cmd {
+// support end, the restart state, the pending upgrades, and the date
+// of the last package list update. The support end may read a web
+// API, so it runs here in the background, never in View.
+func loadSystem(run sys.Runner, eol sys.EOLResolver, lists sys.ListsRecorder) Cmd {
 	return func() Msg {
 		ctx := context.Background()
 		info, infoErr := sys.ReadOSInfo(ctx, run)
@@ -244,7 +244,11 @@ func loadSystem(run sys.Runner, eol sys.EOLResolver) Cmd {
 		}
 		restart, restartErr := sys.NeedRestart(ctx, run)
 		updates, updatesErr := sys.PendingUpdates(ctx, run)
-		listsAt, listsKnown, listsErr := sys.ListsUpdated(ctx, run)
+		var listsAt time.Time
+		listsKnown := false
+		if lists != nil {
+			listsAt, listsKnown = lists.Last()
+		}
 		return systemLoaded{
 			info:       info,
 			infoErr:    infoErr,
@@ -256,13 +260,12 @@ func loadSystem(run sys.Runner, eol sys.EOLResolver) Cmd {
 			updatesErr: updatesErr,
 			listsAt:    listsAt,
 			listsKnown: listsKnown,
-			listsErr:   listsErr,
 		}
 	}
 }
 
 // Init implements Screen.
-func (s *System) Init() Cmd { return loadSystem(s.run, s.eol) }
+func (s *System) Init() Cmd { return loadSystem(s.run, s.eol, s.lists) }
 
 // Update implements Screen.
 func (s *System) Update(msg Msg) (Screen, Cmd) {
@@ -278,7 +281,6 @@ func (s *System) Update(msg Msg) (Screen, Cmd) {
 		s.updatesErr = msg.updatesErr
 		s.listsAt = msg.listsAt
 		s.listsKnown = msg.listsKnown
-		s.listsErr = msg.listsErr
 		s.loaded = true
 		s.refreshed = time.Now()
 		// An empty list has no header to open: its section starts
@@ -299,7 +301,7 @@ func (s *System) Update(msg Msg) (Screen, Cmd) {
 		s.finishAction()
 		// The counts and the service list move after an action, so
 		// read the system again while the window shows the result.
-		return s, loadSystem(s.run, s.eol)
+		return s, loadSystem(s.run, s.eol, s.lists)
 	case Tick:
 		if s.action.busy() {
 			// The command owns the screen; the state reloads when it
@@ -308,7 +310,7 @@ func (s *System) Update(msg Msg) (Screen, Cmd) {
 		}
 		if s.due(msg.At) {
 			s.note, s.noteErr = "", nil
-			return s, loadSystem(s.run, s.eol)
+			return s, loadSystem(s.run, s.eol, s.lists)
 		}
 		return s, nil
 	case Focus:
@@ -369,7 +371,7 @@ func (s *System) updateInput(in Input) (Screen, Cmd) {
 		}
 	case InputRefresh:
 		s.note, s.noteErr = "", nil
-		return s, loadSystem(s.run, s.eol)
+		return s, loadSystem(s.run, s.eol, s.lists)
 	}
 	return s, nil
 }
@@ -389,7 +391,8 @@ func (s *System) closeAction() {
 }
 
 // finishAction turns the end of the command into the note of the
-// screen. The window stays open with the output.
+// screen. The window stays open with the output. A finished package
+// list update becomes the new date of the lists.
 func (s *System) finishAction() {
 	if s.action.err != nil {
 		verb := "Upgrade"
@@ -401,6 +404,9 @@ func (s *System) finishAction() {
 		}
 		s.note, s.noteErr = "", fmt.Errorf("%s failed: %w", verb, s.action.err)
 		return
+	}
+	if s.current.kind == actionLists && s.lists != nil {
+		s.lists.Mark(time.Now())
 	}
 	s.note, s.noteErr = s.current.done(), nil
 }
@@ -718,14 +724,13 @@ func sectionLine(open bool, glyph, text string) view.Line {
 	)
 }
 
-// listsLine renders the age of the package indexes. Old indexes can
-// miss new upgrades, so after a week the age becomes a warning.
+// listsLine renders the age of the package lists. The date is the one
+// of the last update through the app: a system timer that refreshes
+// the lists daily tells nothing about the user's own updates. Old
+// lists can miss new upgrades, so after a week the age warns.
 func (s *System) listsLine(now time.Time) view.Line {
-	switch {
-	case s.listsErr != nil:
-		return view.Faint("Cannot read the age of the package lists.")
-	case !s.listsKnown:
-		return view.Faint("Package lists: age unknown.")
+	if !s.listsKnown {
+		return view.Faint("Package lists: last update date unknown.")
 	}
 	age := now.Sub(s.listsAt)
 	switch {

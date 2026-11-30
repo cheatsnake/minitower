@@ -3,9 +3,11 @@ package sys
 import (
 	"context"
 	"errors"
-	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/cheatsnake/minitower/internal/pkg/cache"
 )
 
 const aptListSample = `Listing...
@@ -74,101 +76,32 @@ func TestPendingUpdates(t *testing.T) {
 	}
 }
 
-const findEpochsSample = `1795597000.0000000000
-1795597197.0000000000
-broken line
+func TestListsCache(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lists.json")
+	rec := NewListsCache(cache.New(path))
 
-1795596800.5000000000
-`
-
-func TestParseEpochs(t *testing.T) {
-	when, ok := ParseEpochs(findEpochsSample)
-	if !ok || when.Unix() != 1795597197 {
-		t.Fatalf("newest = %v, %v, want 1795597197", when, ok)
+	// An empty cache has no date: the screen shows it as unknown.
+	if _, ok := rec.Last(); ok {
+		t.Fatal("an empty cache should have no date")
 	}
 
-	// Whole seconds, as stat prints them, work too.
-	when, ok = ParseEpochs("1795597196\n")
-	if !ok || when.Unix() != 1795597196 {
-		t.Fatalf("whole seconds = %v, %v", when, ok)
+	when := time.Date(2026, time.November, 28, 10, 30, 0, 0, time.UTC)
+	rec.Mark(when)
+	got, ok := rec.Last()
+	if !ok || !got.Equal(when) {
+		t.Fatalf("Last = %v, %v, want %v", got, ok, when)
 	}
 
-	// Nothing readable gives no time, never an error.
-	for name, out := range map[string]string{
-		"empty":    "",
-		"garbage":  "one\ntwo\n",
-		"fraction": ".5\n",
-	} {
-		if when, ok := ParseEpochs(out); ok {
-			t.Errorf("%s: ParseEpochs = %v, want no time", name, when)
-		}
-	}
-}
-
-func TestListsUpdated(t *testing.T) {
-	now := time.Now().Unix()
-	stampAnswer := cmdResult{out: fmt.Sprintf("%d\n", now-60)}
-	listsAnswer := cmdResult{out: findEpochsSample}
-
-	// Both sources answer: the stamp is newer, so it wins.
-	run := &cmdRunner{answers: map[string]cmdResult{
-		"stat -c %Y /var/lib/apt/periodic/update-success-stamp":                   stampAnswer,
-		"find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n": listsAnswer,
-	}}
-	when, known, err := ListsUpdated(context.Background(), run)
-	if err != nil || !known || when.Unix() != now-60 {
-		t.Fatalf("when = %v, known = %v, err = %v", when, known, err)
+	// A new recorder on the same file reads the date back.
+	rec = NewListsCache(cache.New(path))
+	if got, ok := rec.Last(); !ok || !got.Equal(when) {
+		t.Fatalf("Last after reopen = %v, %v, want %v", got, ok, when)
 	}
 
-	// The index files can be newer than the stamp: a mirror change
-	// counts as a refresh even without the stamp.
-	run = &cmdRunner{answers: map[string]cmdResult{
-		"stat -c %Y /var/lib/apt/periodic/update-success-stamp": {
-			out: fmt.Sprintf("%d\n", 1795597000),
-		},
-		"find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n": listsAnswer,
-	}}
-	when, known, err = ListsUpdated(context.Background(), run)
-	if err != nil || !known || when.Unix() != 1795597197 {
-		t.Fatalf("when = %v, known = %v, err = %v", when, known, err)
-	}
-
-	// The stamp is optional: the file times answer alone.
-	run = &cmdRunner{answers: map[string]cmdResult{
-		"stat -c %Y /var/lib/apt/periodic/update-success-stamp":                   {err: errors.New("no such file")},
-		"find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n": listsAnswer,
-	}}
-	when, known, err = ListsUpdated(context.Background(), run)
-	if err != nil || !known || when.Unix() != 1795597197 {
-		t.Fatalf("when = %v, known = %v, err = %v", when, known, err)
-	}
-
-	// Nothing answered: the age is unknown, not an error of the read.
-	run = &cmdRunner{answers: map[string]cmdResult{
-		"stat -c %Y /var/lib/apt/periodic/update-success-stamp":                   {err: errors.New("no such file")},
-		"find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n": {},
-	}}
-	if _, known, err := ListsUpdated(context.Background(), run); err != nil || known {
-		t.Fatalf("known = %v, err = %v, want an unknown age without an error", known, err)
-	}
-
-	// The find itself broke while the stamp answered: the stamp
-	// still tells the age.
-	run = &cmdRunner{answers: map[string]cmdResult{
-		"stat -c %Y /var/lib/apt/periodic/update-success-stamp":                   stampAnswer,
-		"find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n": {err: errors.New("find failed")},
-	}}
-	when, known, err = ListsUpdated(context.Background(), run)
-	if err != nil || !known || when.Unix() != now-60 {
-		t.Fatalf("when = %v, known = %v, err = %v, want the stamp alone", when, known, err)
-	}
-
-	// Both reads broke: the error of the find reaches the caller.
-	run = &cmdRunner{answers: map[string]cmdResult{
-		"stat -c %Y /var/lib/apt/periodic/update-success-stamp":                   {err: errors.New("no such file")},
-		"find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n": {err: errors.New("find failed")},
-	}}
-	if _, known, err := ListsUpdated(context.Background(), run); err == nil || known {
-		t.Fatalf("known = %v, err = %v, want the read error", known, err)
+	// A disabled store keeps no date, and a mark on it is quiet.
+	rec = NewListsCache(cache.New(""))
+	rec.Mark(when)
+	if _, ok := rec.Last(); ok {
+		t.Fatal("a disabled cache should have no date")
 	}
 }

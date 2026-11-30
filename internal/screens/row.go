@@ -21,6 +21,9 @@ type Deps struct {
 	// EOL resolves distro support end days. A nil EOL leaves the
 	// support end unknown: the screen then shows no warning.
 	EOL sys.EOLResolver
+	// Lists remembers when the app last refreshed the package lists.
+	// A nil Lists leaves that date unknown: the screen shows no age.
+	Lists sys.ListsRecorder
 }
 
 // NewRow returns the eight screens of the screen row, in order.
@@ -28,7 +31,7 @@ func NewRow(deps Deps) []Screen {
 	return []Screen{
 		NewChecklist(deps.Run, deps.Act, checks.All),
 		NewSSH(deps.Run),
-		NewSystem(deps.Run, deps.Act, deps.EOL),
+		NewSystem(deps.Run, deps.Act, deps.EOL, deps.Lists),
 		NewPorts(deps.Run, deps.Act),
 		NewUsers(deps.Run),
 		NewFail2ban(deps.Run, deps.Act),

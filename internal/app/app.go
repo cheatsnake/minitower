@@ -29,6 +29,7 @@ func Run() error {
 		Act:    act,
 		Follow: sys.NewFollowRunner(),
 		EOL:    newEOLSource(),
+		Lists:  newListsCache(),
 	})
 	program := tea.NewProgram(tui.New(settings, store, row, run), tea.WithAltScreen())
 	_, err := program.Run()
@@ -47,6 +48,18 @@ func newEOLSource() sys.EOLSource {
 	}
 	fetch := sys.NewOSFetcher(5 * time.Second)
 	return sys.NewEOLSource(fetch, cache.New(cachePath))
+}
+
+// newListsCache returns the record of the last package list update.
+// The date sits next to the settings file; when that path cannot be
+// found, the record is disabled and the screen shows the date as
+// unknown.
+func newListsCache() sys.ListsRecorder {
+	cachePath := ""
+	if path, err := config.DefaultPath(); err == nil {
+		cachePath = filepath.Join(filepath.Dir(path), "lists.json")
+	}
+	return sys.NewListsCache(cache.New(cachePath))
 }
 
 // loadSettings returns the store and the settings loaded from it.

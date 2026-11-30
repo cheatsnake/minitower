@@ -2,9 +2,10 @@ package sys
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cheatsnake/minitower/internal/pkg/cache"
 )
 
 // PackageUpdate is one package that waits for an upgrade.
@@ -80,66 +81,44 @@ func installedVersion(line string) string {
 	return strings.TrimSpace(from)
 }
 
-// listsStamp is the file apt itself touches after every successful
-// package list update, manual or automatic. Even an update that finds
-// nothing new stamps it, so its file time is the honest age.
-const listsStamp = "/var/lib/apt/periodic/update-success-stamp"
+// listsCacheKey is the cache entry that holds the time of the last
+// package list update through the app.
+const listsCacheKey = "updated"
 
-// listsDir holds the downloaded package indexes. Their file times show
-// when the mirror content last changed: the fallback for systems
-// without the stamp. The lock file and the partial downloads are not
-// index files, so they stay out.
-const listsDir = "/var/lib/apt/lists"
-
-// ListsUpdated returns when the package indexes were last refreshed.
-// The stamp covers every completed update; the index file times catch
-// systems without that stamp. When neither can be read, no time is
-// known and the caller shows the age as unknown.
-func ListsUpdated(ctx context.Context, run Runner) (time.Time, bool, error) {
-	// The stamp is optional on small systems: a missing one is not an
-	// error of this read.
-	when, known := time.Time{}, false
-	if out, err := run.Run(ctx, "stat", "-c", "%Y", listsStamp); err == nil {
-		if stamp, ok := ParseEpochs(out); ok && (!known || stamp.After(when)) {
-			when, known = stamp, true
-		}
-	}
-	out, err := run.Run(ctx, "find", listsDir,
-		"-maxdepth", "1", "-type", "f", "!", "-name", "lock",
-		"-printf", "%T@\\n")
-	if err != nil {
-		if known {
-			return when, true, nil // the stamp answered
-		}
-		return time.Time{}, false, err
-	}
-	if newest, ok := ParseEpochs(out); ok && (!known || newest.After(when)) {
-		when, known = newest, true
-	}
-	return when, known, nil
+// ListsRecorder remembers when the package lists were last refreshed.
+// The app keeps its own date: the file times of apt answer the wrong
+// question on systems with a daily apt timer, because the timer
+// refreshes the lists and stamps them every day.
+type ListsRecorder interface {
+	// Last returns the time of the last refresh through the app.
+	Last() (time.Time, bool)
+	// Mark records one finished refresh at at.
+	Mark(at time.Time)
 }
 
-// ParseEpochs reads unix epoch times, one per line: whole seconds from
-// stat, or seconds with a fractional part from find -printf %T@. The
-// newest line wins; broken lines are skipped, never fatal.
-func ParseEpochs(out string) (time.Time, bool) {
-	var newest int64
-	found := false
-	for line := range strings.SplitSeq(out, "\n") {
-		sec, _, _ := strings.Cut(line, ".")
-		if sec == "" {
-			continue // a blank line, or a fraction without a whole part
-		}
-		value, err := strconv.ParseInt(sec, 10, 64)
-		if err != nil {
-			continue
-		}
-		if !found || value > newest {
-			newest, found = value, true
-		}
-	}
-	if !found {
+// ListsCache keeps the time of the last package list refresh in a
+// cache file. A missing entry means no refresh through the app yet.
+type ListsCache struct {
+	Cache *cache.Store
+}
+
+// NewListsCache returns a recorder that keeps its date in store.
+func NewListsCache(store *cache.Store) ListsCache {
+	return ListsCache{Cache: store}
+}
+
+// Last implements ListsRecorder. The date sits in the fetch time of
+// the entry: it is the moment of the update.
+func (c ListsCache) Last() (time.Time, bool) {
+	entry, ok := c.Cache.Get(listsCacheKey)
+	if !ok || entry.FetchedAt.IsZero() {
 		return time.Time{}, false
 	}
-	return time.Unix(newest, 0), true
+	return entry.FetchedAt, true
+}
+
+// Mark implements ListsRecorder. A failed write only costs the date,
+// so the caller may ignore it.
+func (c ListsCache) Mark(at time.Time) {
+	_ = c.Cache.Put(listsCacheKey, cache.Entry{FetchedAt: at})
 }

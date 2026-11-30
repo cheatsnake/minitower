@@ -49,25 +49,36 @@ curl/noble-updates 8.5.0-2ubuntu10 amd64 [upgradable from: 8.5.0-2ubuntu1]
 
 const packageRunCommand = "apt-get install --yes -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold libssl3 curl"
 
-// systemRunner answers every read of the system screen. The package
-// lists come back one hour fresh.
+// systemRunner answers every read of the system screen.
 func systemRunner(needReader, apt string) *stubRunner {
 	return &stubRunner{answers: map[string]stubResult{
 		"cat /etc/os-release":   {out: osReleaseFixture},
 		"needrestart -b":        {out: needReader},
 		"apt list --upgradable": {out: apt},
-		"stat -c %Y /var/lib/apt/periodic/update-success-stamp": {
-			out: fmt.Sprintf("%d\n", time.Now().Unix()-3600),
-		},
-		"find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n": {},
 	}}
 }
 
-// listsCommand is the find command of the lists age read.
-const listsCommand = "find /var/lib/apt/lists -maxdepth 1 -type f ! -name lock -printf %T@\\n"
+// fakeLists is a fake package list record: it answers one canned date
+// and keeps every mark.
+type fakeLists struct {
+	at     time.Time
+	known  bool
+	marked []time.Time
+}
 
-// listsStampCommand is the stat command of the lists age read.
-const listsStampCommand = "stat -c %Y /var/lib/apt/periodic/update-success-stamp"
+// Last implements sys.ListsRecorder.
+func (f *fakeLists) Last() (time.Time, bool) { return f.at, f.known }
+
+// Mark implements sys.ListsRecorder.
+func (f *fakeLists) Mark(at time.Time) {
+	f.marked = append(f.marked, at)
+	f.at, f.known = at, true
+}
+
+// testLists returns a record with a fresh package list date.
+func testLists() *fakeLists {
+	return &fakeLists{at: time.Now().Add(-time.Hour), known: true}
+}
 
 // streamStub is a fake action runner: it records every command and
 // replays one canned result.
@@ -112,7 +123,7 @@ func testEOL() *fakeEOL {
 // loadedSystem returns a screen with the state of one read applied.
 func loadedSystem(t *testing.T, needReader, apt string, act sys.Streamer) *System {
 	t.Helper()
-	s := NewSystem(systemRunner(needReader, apt), act, testEOL())
+	s := NewSystem(systemRunner(needReader, apt), act, testEOL(), testLists())
 	s.Update(s.Init()())
 	return s
 }
@@ -185,7 +196,7 @@ func runWindow(t *testing.T, s *System) {
 // reads, including the support-end lookup.
 func TestSystemInitLoads(t *testing.T) {
 	eol := testEOL()
-	s := NewSystem(systemRunner(needrestartCleanFixture, aptListFixture), nil, eol)
+	s := NewSystem(systemRunner(needrestartCleanFixture, aptListFixture), nil, eol, nil)
 	cmd := s.Init()
 	if cmd == nil {
 		t.Fatal("Init should load the system state")
@@ -712,7 +723,7 @@ func TestSystemUpdate(t *testing.T) {
 }
 
 func TestSystemViewStates(t *testing.T) {
-	s := NewSystem(errRunner{}, nil, nil)
+	s := NewSystem(errRunner{}, nil, nil, nil)
 
 	// Loading state.
 	frame := s.View(40, 10)
@@ -839,7 +850,7 @@ func TestSystemFallbackView(t *testing.T) {
 	run.answers["uname -r"] = stubResult{out: "6.1.0-19-amd64\n"}
 	run.answers["ls /boot"] = stubResult{out: "vmlinuz-6.1.0-19-amd64\n"}
 
-	s := NewSystem(run, nil, nil)
+	s := NewSystem(run, nil, nil, nil)
 	s.Update(s.Init()())
 	joined := frameText(s.View(80, 24))
 	for _, want := range []string{
@@ -863,7 +874,7 @@ func TestSystemFallbackView(t *testing.T) {
 }
 
 func TestSystemEOLLine(t *testing.T) {
-	s := NewSystem(errRunner{}, nil, nil)
+	s := NewSystem(errRunner{}, nil, nil, nil)
 	eol := time.Date(2027, time.June, 1, 0, 0, 0, 0, time.UTC)
 	s.eolKnown = true
 
@@ -934,7 +945,7 @@ func TestSystemScrollsToCursor(t *testing.T) {
 	for i := range updates {
 		updates[i] = sys.PackageUpdate{Name: fmt.Sprintf("pkg%02d", i), From: "1.0", Version: "2.0"}
 	}
-	s := NewSystem(errRunner{}, nil, nil)
+	s := NewSystem(errRunner{}, nil, nil, nil)
 	s.Update(systemLoaded{
 		info:    sys.OSInfo{ID: "debian", VersionID: "12"},
 		updates: updates,
@@ -976,27 +987,26 @@ func spanTexts(line view.Line) []string {
 	return texts
 }
 
-// TestSystemListsLine renders the age of the package indexes: fresh
+// TestSystemListsLine renders the age of the package lists: fresh
 // ages show the ok mark, a week and more warns, unknown stays quiet.
 func TestSystemListsLine(t *testing.T) {
 	s := &System{}
 	day := 24 * time.Hour
 	now := time.Now()
 
-	// No facts, no warning.
+	// No facts, no warning: the date is unknown until an update runs
+	// through the app.
 	s.listsKnown = false
-	if line := s.listsLine(now); line[0].Style != view.StyleFaint {
-		t.Errorf("unknown age = %+v, want a faint line", line)
-	}
-	s.listsErr = errors.New("find failed")
-	if line := s.listsLine(now); line[0].Style != view.StyleFaint {
-		t.Errorf("failed age = %+v, want a faint line", line)
+	line := s.listsLine(now)
+	if line[0].Style != view.StyleFaint ||
+		!strings.Contains(strings.Join(spanTexts(line), ""), "last update date unknown") {
+		t.Errorf("unknown date = %+v, want the faint unknown line", line)
 	}
 
 	// Fresh ages.
-	s.listsErr, s.listsKnown = nil, true
+	s.listsKnown = true
 	s.listsAt = now.Add(-2 * time.Hour)
-	line := s.listsLine(now)
+	line = s.listsLine(now)
 	if line[0].Text != "✓ " || !strings.Contains(strings.Join(spanTexts(line), ""), "refreshed today") {
 		t.Errorf("today line = %q", strings.Join(spanTexts(line), ""))
 	}
@@ -1025,7 +1035,8 @@ func TestSystemListsLine(t *testing.T) {
 func TestSystemListsAction(t *testing.T) {
 	act := &streamStub{lines: []string{"Hit:1 http://archive.example/ubuntu resolute InRelease"}}
 	run := systemRunner(needrestartCleanFixture, "Listing...\n")
-	s := NewSystem(run, act, testEOL())
+	lists := &fakeLists{}
+	s := NewSystem(run, act, testEOL(), lists)
 	s.Update(s.Init()())
 	cursorTo(t, s, rowLists)
 
@@ -1057,26 +1068,33 @@ func TestSystemListsAction(t *testing.T) {
 		t.Errorf("the result lost its note: %q", joined)
 	}
 
-	// The reload after the run reads the lists age again.
-	stampReads := 0
-	for _, cmd := range run.commands {
-		if cmd == listsStampCommand {
-			stampReads++
-		}
+	// The finished update becomes the new lists date, and the reload
+	// shows it.
+	if len(lists.marked) != 1 {
+		t.Fatalf("marks = %v, want one date", lists.marked)
 	}
-	if stampReads != 2 {
-		t.Errorf("stamp reads = %d, want the load and the reload", stampReads)
+	if !strings.Contains(frameText(s.View(80, 24)), "Package lists: refreshed today.") {
+		t.Errorf("the reload lost the new lists date: %q", frameText(s.View(80, 24)))
 	}
 
-	// A failed update keeps the reason with its own verb.
+	// A failed update keeps the reason with its own verb and records
+	// no date: the lists did not refresh.
 	act = &streamStub{err: errors.New("run apt-get: exit status 100")}
-	s = loadedSystem(t, needrestartCleanFixture, "Listing...\n", act)
+	lists = &fakeLists{}
+	s = NewSystem(systemRunner(needrestartCleanFixture, "Listing...\n"), act, testEOL(), lists)
+	s.Update(s.Init()())
 	cursorTo(t, s, rowLists)
 	openWindow(t, s)
 	runWindow(t, s)
 	joined = frameText(s.View(80, 24))
 	if !strings.Contains(joined, "Update failed") {
 		t.Errorf("failure view lost its verb: %q", joined)
+	}
+	if len(lists.marked) != 0 {
+		t.Errorf("marks = %v, want none after a failed update", lists.marked)
+	}
+	if !strings.Contains(joined, "Package lists: last update date unknown.") {
+		t.Errorf("the failure view lost the unknown date: %q", joined)
 	}
 }
 
@@ -1090,7 +1108,7 @@ func TestSystemSelectionBar(t *testing.T) {
 		{Name: "pkg0", From: "3.0.13-2+reallylongsuffix", Version: "2.0"},
 		{Name: "pkg1", From: "3.0.13-2+reallylongsuffix", Version: "2.0"},
 	}
-	s := NewSystem(errRunner{}, nil, nil)
+	s := NewSystem(errRunner{}, nil, nil, nil)
 	s.Update(systemLoaded{updates: updates})
 
 	// Without the focus every line keeps its own style.

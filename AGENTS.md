@@ -47,9 +47,11 @@ Dependencies point one way only:
 
 - `cmd/minitower` — entry point; calls `app.Run()`.
 - `internal/app` — wiring only: settings store, `sys.NewOSRunner()` (reads),
-  `sys.NewActionRunner()` (changes), `screens.NewRow(Deps{Run, Act, EOL})`,
-  `tui.New(...)`, `tea.NewProgram`; `newEOLSource` builds the endoflife.date
-  fetcher with its cache.
+  `sys.NewActionRunner()` (changes),
+  `screens.NewRow(Deps{Run, Act, EOL, Lists})`, `tui.New(...)`,
+  `tea.NewProgram`; `newEOLSource` builds the endoflife.date fetcher with its
+  cache, `newListsCache` keeps the last package list update next to the
+  settings.
 - `internal/config` — `Settings`, defaults, `Normalize`; atomic JSON at
   `~/.config/minitower/config.json` (XDG-aware; empty path disables storage).
 - `internal/pkg` — domain helpers. `textutil`: `Pad`, `RuneLen`, `HumanBytes`;
@@ -77,7 +79,8 @@ Dependencies point one way only:
   `Fail2banUnbanCommand`, `UnitLogsCommand`, `UnitLogsFollowCommand`);
   `Fetcher`/`OSFetcher` (5s); collectors plus pure
   parsers. `EOLSource` caches endoflife.date (stale page on fetch failure);
-  `ListsUpdated` (apt stamp, then index times); `ReadPorts` (`ss`, `ps`, ufw,
+  `ListsCache`/`ListsRecorder` keep the date of the last package list update
+  through the app (unknown until one runs); `ReadPorts` (`ss`, `ps`, ufw,
   Docker), `ReadUFW` (state read with a root probe for blind failures),
   `SystemPort`, `MatchUFW`; `ReadJournal`/`ReadJournalContext`
   (error list, PID 1 access probe); `ReadServices`/`ReadServiceFacts`
@@ -134,8 +137,9 @@ cursor stays on its issue when the list re-sorts after a fix.
 
 **System & packages.** Every persistent line is a row: arrows walk, right opens
 a section, left/esc closes, enter runs a section (all items) or one row. Status
-rows do nothing. The lists row runs `apt update` and warns when indexes are
-older than 7 days.
+rows do nothing. The lists row runs `apt update`, records the date in the
+cache, and warns when that date is older than 7 days. Without a recorded
+update the date shows as unknown.
 
 **Ports & firewall.** Left/right switch Apps/System tabs, arrows walk, enter
 opens the detail page (address, process and owner, command line, matching ufw
