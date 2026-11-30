@@ -23,14 +23,7 @@ Server on **Ubuntu 22.04+** or **Debian 12+**.
 You can install the program by running the automatic install script:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/cheatsnake/minitower/master/scripts/install.sh | bash
-```
-
-The script installs the latest release. Use `--version` to install a
-specific release:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/cheatsnake/minitower/master/scripts/install.sh | bash -s -- --version v0.1.0
+curl -fsSL https://yurace.pro/minitower-install | bash
 ```
 
 Or build it from source (Go 1.27+ required):
