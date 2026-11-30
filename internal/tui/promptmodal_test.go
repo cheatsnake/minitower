@@ -168,7 +168,7 @@ func TestPaneTitleHint(t *testing.T) {
 	if !strings.Contains(view, "n new user") {
 		t.Fatalf("the pane lost its hint: %q", view)
 	}
-	for _, line := range strings.Split(view, "\n") {
+	for line := range strings.SplitSeq(view, "\n") {
 		if strings.Contains(line, "n new user") && !strings.Contains(line, "Users") {
 			t.Errorf("the hint left the title line: %q", line)
 		}
@@ -218,7 +218,7 @@ func TestRenderFormModalWrapsKeys(t *testing.T) {
 	if !strings.Contains(box, "…") {
 		t.Errorf("a long key should be cut with an ellipsis: %q", box)
 	}
-	for _, line := range strings.Split(box, "\n") {
+	for line := range strings.SplitSeq(box, "\n") {
 		if w := lipgloss.Width(line); w > promptModalMaxWidth {
 			t.Errorf("line is %d cells wide: %q", w, line)
 		}

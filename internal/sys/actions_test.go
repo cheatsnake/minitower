@@ -90,7 +90,7 @@ func (s *inputStub) StreamInput(ctx context.Context, input string, out func(stri
 }
 
 func TestStartActionSendsHiddenInput(t *testing.T) {
-	stub := &inputStub{streamStub: streamStub{lines: []string{"changed"}}}
+	stub := &inputStub{lines: []string{"changed"}}
 	var done ActionEvent
 	for event := range StartAction(context.Background(), stub,
 		[]string{"chpasswd"}, "alice:secret\n") {

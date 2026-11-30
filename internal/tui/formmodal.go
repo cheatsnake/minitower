@@ -91,7 +91,7 @@ func wrapFormValue(value string, width, max int) []string {
 	}
 	var lines []string
 	line := ""
-	for _, word := range strings.Fields(value) {
+	for word := range strings.FieldsSeq(value) {
 		runes := []rune(word)
 		for len(runes) > width {
 			if line != "" {
