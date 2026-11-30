@@ -10,7 +10,7 @@ import (
 
 // settingsModal is the state of the settings window.
 type settingsModal struct {
-	row int // 0 = layout row, 1..len(AllBarItems) = bar item rows
+	row int // index into AllBarItems
 }
 
 func newSettingsModal() settingsModal {
@@ -24,38 +24,21 @@ func (s *settingsModal) up() {
 }
 
 func (s *settingsModal) down() {
-	if s.row < len(config.AllBarItems) {
+	if s.row < len(config.AllBarItems)-1 {
 		s.row++
 	}
 }
 
-// onLayoutRow reports whether the cursor is on the layout row.
-func (s settingsModal) onLayoutRow() bool { return s.row == 0 }
+// barItem returns the bar item of the current row.
+func (s settingsModal) barItem() config.BarItem { return config.AllBarItems[s.row] }
 
-// barItem returns the bar item of the current bar row.
-func (s settingsModal) barItem() config.BarItem { return config.AllBarItems[s.row-1] }
-
-// view renders the settings window: the layout choice and the bar item
-// table with the section every item is shown in.
+// view renders the settings window: the bar item table with the section
+// every item is shown in.
 func (s settingsModal) view(settings config.Settings, saveErr string) string {
 	const labelWidth = 9
 
 	rows := make([]string, 0, len(config.AllBarItems)+8)
 	rows = append(rows, styleAccent.Render("Settings"), "")
-
-	// Layout row: the three layouts with the active one marked.
-	var row strings.Builder
-	row.WriteString(cursorMark(s.onLayoutRow()))
-	row.WriteString(styleText.Render(padRight("Layout", labelWidth)))
-	for _, kind := range config.Layouts() {
-		mark, style := "○ ", styleFaint
-		if kind == settings.Layout {
-			mark, style = "● ", styleText.Bold(true)
-		}
-		row.WriteString(style.Render(mark + kind.String()))
-		row.WriteString("  ")
-	}
-	rows = append(rows, row.String(), "")
 
 	// Bar table: every item with the section it is shown in.
 	rows = append(rows, styleText.Render("Bottom bar"))
@@ -67,7 +50,7 @@ func (s settingsModal) view(settings config.Settings, saveErr string) string {
 
 	for i, item := range config.AllBarItems {
 		var row strings.Builder
-		row.WriteString(cursorMark(s.row == i+1))
+		row.WriteString(cursorMark(s.row == i))
 		row.WriteString(styleText.Render(padRight(item.Label(), labelWidth)))
 		value, style := "none", styleFaint
 		if section := settings.Bar.Placement(item); section != config.SectionNone {

@@ -11,25 +11,25 @@ import (
 
 func TestSettingsModalCursor(t *testing.T) {
 	var m settingsModal
-	if !m.onLayoutRow() {
-		t.Fatal("the cursor starts on the layout row")
-	}
-	m.down()
-	if m.onLayoutRow() {
-		t.Fatal("down did not leave the layout row")
-	}
 	if m.barItem() != config.ItemCPU {
-		t.Errorf("first bar row item = %v, want cpu", m.barItem())
+		t.Fatalf("first row item = %v, want cpu", m.barItem())
 	}
 	m.up()
-	if !m.onLayoutRow() {
-		t.Error("up did not return to the layout row")
+	if m.row != 0 {
+		t.Fatalf("row = %d, want 0 (no overflow at the top)", m.row)
+	}
+	m.down()
+	if m.barItem() != config.ItemRAM {
+		t.Errorf("second row item = %v, want ram", m.barItem())
 	}
 	for range 2 * len(config.AllBarItems) {
 		m.down()
 	}
-	if m.row != len(config.AllBarItems) {
-		t.Errorf("row = %d, want %d (no overflow)", m.row, len(config.AllBarItems))
+	if m.row != len(config.AllBarItems)-1 {
+		t.Errorf("row = %d, want %d (no overflow)", m.row, len(config.AllBarItems)-1)
+	}
+	if m.barItem() != config.ItemProcs {
+		t.Errorf("last row item = %v, want procs", m.barItem())
 	}
 }
 
@@ -37,6 +37,10 @@ func TestSettingsModalViewShowsVisibility(t *testing.T) {
 	mod := newSettingsModal()
 	view := mod.view(config.Default(), "")
 
+	// The layout choice lives on the p key only, not in the window.
+	if strings.Contains(view, "Layout") || strings.Contains(view, "panes") {
+		t.Errorf("the layout choice is still in the window: %q", view)
+	}
 	// The bar table carries its title.
 	if !strings.Contains(view, "Bottom bar") {
 		t.Errorf("bar table title missing: %q", view)

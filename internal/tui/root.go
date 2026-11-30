@@ -200,19 +200,8 @@ func (m Model) handleModalKey(key string) (tea.Model, tea.Cmd) {
 	case keyModalDown, keyModalDownAlt:
 		m.modal.down()
 	case keyModalLeft, keyModalLeftArrow:
-		if m.modal.onLayoutRow() {
-			return m.withLayout(m.settings.Layout.Prev())
-		}
 		return m.withBarCycleBack(m.modal.barItem())
-	case keyModalRight, keyModalRightArrow:
-		if m.modal.onLayoutRow() {
-			return m.withLayout(m.settings.Layout.Next())
-		}
-		return m.withBarCycle(m.modal.barItem())
-	case keyModalSelect, keyModalToggle:
-		if m.modal.onLayoutRow() {
-			return m.withLayout(m.settings.Layout.Next())
-		}
+	case keyModalRight, keyModalRightArrow, keyModalSelect, keyModalToggle:
 		return m.withBarCycle(m.modal.barItem())
 	}
 	return m, nil
@@ -542,7 +531,7 @@ func (m Model) viewHeader() string {
 	hint := styleFaint.Render("tab focus · [ ] pages · p layout · s settings · q quit")
 	right := styleFaint.Render(fmt.Sprintf("page %d/%d · %s",
 		m.page, PageCount(len(m.screens), m.panes()), m.settings.Layout))
-	return ComposeSections(m.width, styleHeaderApp.Render("minitower"), hint, right)
+	return ComposeSections(m.width, styleHeaderApp.Render("♖ minitower"), hint, right)
 }
 
 // viewModal draws the settings window over the rendered view.

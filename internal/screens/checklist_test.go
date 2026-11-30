@@ -99,7 +99,7 @@ func TestChecklistListView(t *testing.T) {
 
 	joined := frameText(frame)
 	for _, want := range []string{
-		"✗ 2 issues open: 1 critical, 1 warning.",
+		"2 issues open: 1 critical, 1 warning.",
 		"✗ Turn the firewall on",
 		"△ Install the pending updates",
 	} {

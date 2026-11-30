@@ -138,8 +138,9 @@ func TestSettingsModalOpenClose(t *testing.T) {
 
 func TestSettingsModalCyclesItem(t *testing.T) {
 	m := update(newTestModel(t), keyMsg("s"))
-	// Move to the first bar item row: cpu starts in the left section.
-	m = update(m, specialKeyMsg(tea.KeyDown), specialKeyMsg(tea.KeyEnter))
+	// The cursor starts on the first bar item row: cpu starts in the
+	// left section.
+	m = update(m, specialKeyMsg(tea.KeyEnter))
 	if got := m.Settings().Bar.Placement(config.ItemCPU); got != config.SectionCenter {
 		t.Errorf("cpu placement = %d, want center after the first enter", got)
 	}
@@ -165,14 +166,24 @@ func TestSettingsModalCyclesItem(t *testing.T) {
 	}
 }
 
-func TestSettingsModalChangesLayout(t *testing.T) {
+func TestSettingsModalIgnoresLayout(t *testing.T) {
 	m := update(newTestModel(t), keyMsg("s"))
-	m = update(m, keyMsg("l"))
-	if m.Settings().Layout != config.LayoutDual {
-		t.Errorf("layout = %q, want dual", m.Settings().Layout)
+	m = update(m, keyMsg("l"), keyMsg("p"))
+	if m.Settings().Layout != config.LayoutSingle {
+		t.Errorf("layout = %q, want single inside the modal", m.Settings().Layout)
+	}
+	// l cycles the item under the cursor instead.
+	if got := m.Settings().Bar.Placement(config.ItemCPU); got != config.SectionCenter {
+		t.Errorf("cpu placement = %d, want center after the l key", got)
 	}
 	if !m.ModalOpen() {
 		t.Error("the modal should stay open")
+	}
+
+	// p still cycles the layout when the modal is closed.
+	m = update(m, specialKeyMsg(tea.KeyEsc), keyMsg("p"))
+	if m.Settings().Layout != config.LayoutDual {
+		t.Errorf("layout = %q, want dual outside the modal", m.Settings().Layout)
 	}
 }
 
@@ -733,7 +744,7 @@ func TestMetricsMsgStoresValues(t *testing.T) {
 	}
 	m = update(m, metricsMsg{metrics: good})
 	view := m.View()
-	for _, want := range []string{"CPU 12%", "RAM 41%", "Disk 71%", "14:03:22", "Net ↓1M ↑2K", "Procs 187"} {
+	for _, want := range []string{"CPU 12%", "RAM 41%", "Disk 71%", "14:03:22", "Net ↓1M ↑2K"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the bar lost %q: %q", want, view)
 		}

@@ -22,6 +22,27 @@ func TestDefaultIsValid(t *testing.T) {
 	}
 }
 
+func TestDefaultBarPlacement(t *testing.T) {
+	bar := Default().Bar
+	want := map[BarItem]int{
+		ItemCPU:     SectionLeft,
+		ItemRAM:     SectionLeft,
+		ItemDisk:    SectionLeft,
+		ItemClock:   SectionCenter,
+		ItemTraffic: SectionRight,
+	}
+	for item, section := range want {
+		if got := bar.Placement(item); got != section {
+			t.Errorf("%v placement = %d, want %d", item, got, section)
+		}
+	}
+	for _, item := range []BarItem{ItemUptime, ItemLoad, ItemUsers, ItemProcs} {
+		if got := bar.Placement(item); got != SectionNone {
+			t.Errorf("%v placement = %d, want none", item, got)
+		}
+	}
+}
+
 func TestLayoutKindCycle(t *testing.T) {
 	if LayoutSingle.Next() != LayoutDual ||
 		LayoutDual.Next() != LayoutQuad ||

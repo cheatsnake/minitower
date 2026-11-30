@@ -14,7 +14,7 @@ const defaultRootLogin = "prohibit-password"
 // first name an attacker tries and the account with all the power.
 var sshRootLogin = Def{
 	ID:       "ssh-root-login",
-	Title:    "Stop root logins over SSH",
+	Title:    "Disable root logins over SSH",
 	Severity: Warning,
 	Why: "The root account is the first name an attacker tries, and it can " +
 		"do everything. With root logins off, an attacker must also find a " +

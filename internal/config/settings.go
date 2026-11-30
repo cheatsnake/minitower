@@ -25,18 +25,6 @@ func Layouts() []LayoutKind {
 	return out
 }
 
-// String returns the short human name of the layout.
-func (l LayoutKind) String() string {
-	switch l {
-	case LayoutDual:
-		return "2 panes"
-	case LayoutQuad:
-		return "4 panes"
-	default:
-		return "1 pane"
-	}
-}
-
 // Panes returns the number of panes of the layout.
 func (l LayoutKind) Panes() int {
 	switch l {
@@ -232,7 +220,7 @@ func Default() Settings {
 		Bar: BarSections{
 			Left:   []BarItem{ItemCPU, ItemRAM, ItemDisk},
 			Center: []BarItem{ItemClock},
-			Right:  []BarItem{ItemTraffic, ItemProcs},
+			Right:  []BarItem{ItemTraffic},
 		},
 	}
 }
