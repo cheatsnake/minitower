@@ -1,22 +1,19 @@
 # AGENTS.md
 
-Rules and working knowledge for agents contributing to **minitower**, a Go TUI
-that helps users secure simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
+Rules for agents contributing to **minitower**, a Go TUI that helps users
+secure simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
 
-## Project status
+## Overview
 
-- Live screens: Checklist, SSH logins, System & packages, Ports &
-  firewall, Users, Fail2ban, Journal, Services.
-- Live status bar: CPU, RAM, disk, uptime, load, sessions, net rates, procs.
-- Every system change runs in the command window.
-- The Users screen manages the regular accounts: create a user with `n`,
-  and delete one, change its password, add it to or remove it from the
-  sudo group, or set its public SSH key from the account menu.
-- The checklist runs the checks of `internal/checks`: the firewall,
-  journal persistence and its size cap, time sync, automatic security
-  updates, an admin user with sudo, SSH password logins, SSH root
-  logins, and fail2ban with an sshd jail. Next: more issues on the same
-  pattern.
+minitower shows the security state of a simple VPS in eight screens:
+checklist, SSH logins, system & packages, ports & firewall, users, fail2ban,
+journal, and services, plus a live status bar (CPU, RAM, disk, uptime, load,
+sessions, net rates, procs). The checklist runs the checks of
+`internal/checks`: firewall, journal persistence and its size cap, time sync,
+automatic security updates, an admin user with sudo, SSH password logins, SSH
+root logins, and fail2ban with an sshd jail. Every system change runs in the
+shared command window with live output; secrets travel as hidden input and
+never appear in a command line.
 
 ## Commands
 
@@ -49,173 +46,24 @@ Dependencies point one way only:
 ### Packages
 
 - `cmd/minitower` — entry point; calls `app.Run()`.
-- `internal/app` — wiring only: settings store, `sys.NewOSRunner()` (reads),
-  `sys.NewActionRunner()` (changes),
-  `screens.NewRow(Deps{Run, Act, EOL, Lists})`, `tui.New(...)`,
-  `tea.NewProgram`; `newEOLSource` builds the endoflife.date fetcher with its
-  cache, `newListsCache` keeps the last package list update next to the
-  settings.
+- `internal/app` — wiring only: settings store, runners, `screens.NewRow`,
+  `tui.New`, `tea.NewProgram`.
 - `internal/config` — `Settings`, defaults, `Normalize`; atomic JSON at
   `~/.config/minitower/config.json` (XDG-aware; empty path disables storage).
-- `internal/pkg` — domain helpers. `textutil`: `Pad`, `RuneLen`, `HumanBytes`;
-  `fileutil`: atomic writes; `cache`: JSON values + fetch time. Imports nothing
-  outside `internal/pkg`.
+- `internal/pkg` — domain-neutral helpers, one subpackage per domain,
+  importing nothing outside `internal/pkg` (`textutil`, `fileutil`, `cache`).
 - `internal/view` — neutral render model (`Style`, `Span`, `Line`, `Frame`);
   imports nothing.
-- `internal/checks` — the security issues of the checklist. `Def`: `ID`,
-  `Title`, `Severity` (critical/warning), `Why`, `Steps` (description,
-  argv, needs root), `Detect(ctx, sys.Runner) (Finding, error)`; the
-  explicit `All` registry; one file per issue plus its fixture tests.
-- `internal/screens` — screen state machines, one file per screen. `screen.go`:
-  `Screen`, `Msg`, `Cmd`, `Input`, `Tick`, `Focus`. `action.go`: shared
-  command-window state (`actionRun`, `ActionView`, `ActionState`).
-  `checklist.go`: the checklist screen and its guide-window model
-  (`GuideView`, `GuideStep`). `logs.go`: shared logs-window state
-  (`LogsView`, `logsRun`). `form.go`/`menu.go`: shared form and menu window
-  models (`FormView`, `MenuView`); `users.go`: the users screen, its create
-  form, and its account menu. `select.go`:
-  selection bar. `tabbar.go`: pinned tabs. `row.go`: `NewRow`.
-- `internal/sys` — all system reads. `Runner`/`OSRunner` (5s;
-  `NewActionRunner` 10min, keeps stderr; `NewFollowRunner` no timeout for
-  live streams); `Streamer`/`Stream`/`StartAction`
-  stream action output, and `InputStreamer`/`StreamInput` feed hidden input
-  (passwords, keys) that never shows in the command window; pure argv builders
-  (`UpgradeCommand`, `RestartCommand`,
-  `StopCommand`, `UpdateListsCommand`, `UFWAllowCommand`, `UFWDenyCommand`,
-  `KillCommand`, `DockerStopCommand`, `Fail2banBanCommand`,
-  `Fail2banUnbanCommand`, `UnitLogsCommand`, `UnitLogsFollowCommand`,
-  `AddUserCommand`, `CreateUserCommand`, `DeleteUserCommand`,
-  `AddToSudoCommand`, `RemoveFromSudoCommand`, `SetSSHKeyCommand`) plus their
-  input builders (`SetPasswordInput`, `SetSSHKeyInput`) and login rules
-  (`ValidLogin`, `CleanRealName`);
-  `Fetcher`/`OSFetcher` (5s); collectors plus pure
-  parsers. `EOLSource` caches endoflife.date (stale page on fetch failure);
-  `ListsCache`/`ListsRecorder` keep the date of the last package list update
-  through the app (unknown until one runs); `ReadPorts` (`ss`, `ps`, ufw,
-  Docker), `ReadUFW` (state read with a root probe for blind failures),
-  `SystemPort`, `MatchUFW`; `ReadJournal`/`ReadJournalContext`
-  (error list, PID 1 access probe); `ReadServices`/`ReadServiceFacts`
-  (`systemctl list-units`, `systemctl show`), `ReadUnitLogs`
-  (`journalctl -u`, access probe on an empty read); `Sampler`.
-- `internal/tui` — root model, pane grid, status bar, settings modal, command
-  window (`actionmodal.go`), guide window (`guidemodal.go`), logs window
-  (`logmodal.go`), form window (`formmodal.go`), menu window (`menumodal.go`),
-  pane title hints, focus sync, key translation, `view.Frame` renderer, 1s
-  clock, message routing.
-
-### Runtime data flow
-
-- `Screen.Init()` runs on first visibility (`startVisible`); results return as
-  `screenMsg{screen index, msg}` and route to the owner.
-- The 1s tick forwards `Tick{At}` to started visible screens. Screens own their
-  interval (e.g. `Users.due` = 60s); never start timers in a screen.
-- The root owns focus and re-syncs visible screens with `Focus{On}` on every
-  tab/page/layout move. Only the focused screen paints a full-width cursor bar;
-  System & packages keeps its small `▸` on mixed status rows.
-- One status read per tick when the previous returned (`metricsPending`). A
-  failed read keeps the last good values; rates need a baseline, so they are
-  blank on the first read.
-- Grid keys are consumed by the root; the rest go through `translateInput` as
-  neutral `screens.Input`.
-- A screen with an action returns `ActionView()`. The root overlays the command
-  window and gives it the keys: enter/esc become `InputSelect`/`InputBack`;
-  arrows and `j`/`k` scroll.
-- A screen with a guide returns `GuideView()`. The root overlays the guide
-  window and gives it the keys: arrows and `j`/`k` become `InputUp`/`InputDown`,
-  enter becomes `InputSelect`, esc and `q` become `InputBack`. While both
-  windows show, the command window sits on top and owns the keys.
-- A screen with a logs window returns `LogsView()`. The root overlays it and
-  gives it the keys: arrows and `j`/`k` scroll (the root keeps the offset),
-  `f` becomes `InputRune` (`f` toggles the live follow in the screen), esc and
-  `q` become `InputBack`. The command window sits above the logs window.
-- A screen with a form returns `FormView()`. The root overlays the form window
-  and gives it the keys: arrows become `InputUp`/`InputDown`, runes and
-  backspace edit the focused field (`InputRune`/`InputBackspace`; a space
-  arrives as a rune, and `j`, `k`, `q` are text), enter becomes `InputSelect`,
-  esc becomes `InputBack`.
-- A screen with a menu returns `MenuView()`. The root overlays the menu window
-  and gives it the keys like the guide window: arrows and `j`/`k` walk the
-  actions, enter selects, esc and `q` close.
-- A screen may show a key hint right of its pane title through the optional
-  `TitleHint() string` method; Users shows "n new user" on its regular tab.
-
-### Key bindings
-
-| key                               | action                             |
-| --------------------------------- | ---------------------------------- |
-| `tab` / `shift+tab`               | move the pane focus                |
-| `[` / `]`                         | switch pages                       |
-| `↑` `↓` `←` `→` / `h` `j` `k` `l` | control the focused screen         |
-| `enter` / `esc`                   | select / go back in the screen     |
-| `r`                               | refresh the focused screen         |
-| `p`                               | cycle the layout (1 → 2 → 4 panes) |
-| `s`                               | open settings (`esc`/`q` closes)   |
-| `q` / `ctrl+c`                    | close the app                      |
-
-**Checklist.** One row per security issue, sorted: open critical first, open
-warnings next, unread checks after them, solved rows last and dim. Arrows walk,
-enter opens the guide window of one issue, `r` runs every check again. The
-cursor stays on its issue when the list re-sorts after a fix.
-
-**System & packages.** Every persistent line is a row: arrows walk, right opens
-a section, left/esc closes, enter runs a section (all items) or one row. Status
-rows do nothing. The lists row runs `apt update`, records the date in the
-cache, and warns when that date is older than 7 days. Without a recorded
-update the date shows as unknown.
-
-**Ports & firewall.** Left/right switch Apps/System tabs, arrows walk, enter
-opens the detail page (address, process and owner, command line, matching ufw
-rule). There, arrows mark an action, enter runs it, esc goes back. Actions:
-allow/block/remove a ufw rule, kill (SIGTERM/SIGKILL), or stop a Docker
-container. Docker ports show `docker △` and never offer ufw changes that
-Docker would bypass.
-
-**Users.** Left/right switch Regular/System tabs, arrows walk. The regular
-table adds a SUDO column (`yes`, `—`, or `?` when the group read failed). `n`
-opens the create form (login, real name, password); enter opens the action menu
-of an account: delete the user with its home, change the password, add it to
-the sudo group or remove it from that group, or set a public SSH key (appended
-to the account's `~/.ssh/authorized_keys`). A delete or a group change opens
-the pending command window as the confirmation. Forms check the input before
-they open a command; the password and the key travel as hidden input and never
-show in the command line. The system tab is read-only.
-
-**Fail2ban.** Arrows walk the jails, enter opens a jail. The detail page shows
-the watched logs, the failed and banned counters, and the banned hosts: enter
-on a host unbans it. The actions ban a typed host (backspace deletes, enter
-confirms, esc cancels) or unban every host of the jail with one command.
-
-**Journal.** Arrows walk the error messages, enter opens one with the last
-lines of its unit, esc goes back. The screen warns when the account cannot
-read the system journal, so an empty list is never mistaken for a healthy one.
-
-**Services.** One table: failed units first, then running ones, then stopped
-ones, with a summary line that counts each class. Arrows walk, enter opens the
-detail page with the compact facts from `systemctl show` (loaded, active, main
-PID, memory), esc goes back. There, arrows mark an action and enter runs it:
-show the logs, restart the unit (a stopped unit starts again), or stop a
-running one. The detail page reloads its facts after an action and on every
-refresh.
-
-**Command window.** Shows the exact command and live output. Enter runs or
-closes; esc/q closes; arrows scroll. While running, keys are ignored (`q`
-waits, `ctrl+c` still quits). A failure shows the last printed line. A command
-that reads hidden input, like `chpasswd`, says so next to the command; the
-input itself never shows.
-
-**Guide window.** Shows the issue, its current state, why it matters, and the
-fix steps. Arrows and `j`/`k` mark a step, enter opens the command window for
-the marked step's command, esc/q goes back to the list. Steps that need root
-say so next to the command; a step without a command explains itself and runs
-nothing. When the steps run taller than the window, they scroll around the
-marked step.
-
-**Logs window.** Shows the last journal lines of one unit. Arrows and `j`/`k`
-scroll, `f` toggles the live follow (`journalctl -f`): new lines keep the view
-at the tail while it sits there, and scrolling up holds the reading position.
-esc/q closes the window and stops the follow. A follow that fails shows the
-reason; an empty list tells a quiet unit from an account that cannot read the
-system journal.
+- `internal/checks` — the security issues of the checklist; one file per
+  issue plus its fixture tests, registered in the explicit `All`.
+- `internal/screens` — screen state machines, one file per screen, plus the
+  shared selection bar, tab bar, and window models (action, guide, logs,
+  form, menu).
+- `internal/sys` — all system reads and changes: injected
+  `Runner`/`Fetcher`/`Streamer`, pure argv builders, collectors plus pure
+  parsers.
+- `internal/tui` — root model, pane grid, status bar, modals, key
+  translation, `view.Frame` renderer, 1s clock, message routing.
 
 ## Code style
 
