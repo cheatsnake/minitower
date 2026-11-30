@@ -95,20 +95,20 @@ func splitAddrPort(local string) (string, int, bool) {
 // socket; the first one names the row.
 func parseSSProcess(field string) (string, int) {
 	const marker = `users:(("`
-	i := strings.Index(field, marker)
-	if i < 0 {
+	_, after0, ok0 := strings.Cut(field, marker)
+	if !ok0 {
 		return "", 0
 	}
-	rest := field[i+len(marker):]
+	rest := after0
 	name, after, ok := strings.Cut(rest, `"`)
 	if !ok {
 		return "", 0
 	}
-	j := strings.Index(after, "pid=")
-	if j < 0 {
+	_, after00, ok0 := strings.Cut(after, "pid=")
+	if !ok0 {
 		return name, 0
 	}
-	digits := after[j+len("pid="):]
+	digits := after00
 	end := 0
 	for end < len(digits) && digits[end] >= '0' && digits[end] <= '9' {
 		end++
@@ -218,8 +218,8 @@ func ParseUFWStatus(out string) UFWStatus {
 			}
 		case strings.HasPrefix(line, "Default:"):
 			rest := strings.TrimSpace(strings.TrimPrefix(line, "Default:"))
-			if i := strings.IndexByte(rest, '('); i >= 0 {
-				status.DefaultIn = strings.TrimSpace(rest[:i])
+			if before, _, ok := strings.Cut(rest, "("); ok {
+				status.DefaultIn = strings.TrimSpace(before)
 			}
 		case status.State == UFWActive:
 			if rule, ok := parseUFWRule(line); ok {

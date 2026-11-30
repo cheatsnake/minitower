@@ -289,9 +289,9 @@ func (a *actionRecordingScreen) Update(msg screens.Msg) (screens.Screen, screens
 func newActionModel(t *testing.T, action screens.ActionView) (Model, *actionRecordingScreen) {
 	t.Helper()
 	act := &actionRecordingScreen{
-		recordingScreen: recordingScreen{title: "Act"},
-		action:          action,
-		open:            true,
+		title:  "Act",
+		action: action,
+		open:   true,
 	}
 	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
 	return New(config.Default(), store, []screens.Screen{act}, errRunner{}), act
@@ -440,9 +440,9 @@ func (g *guideRecordingScreen) Update(msg screens.Msg) (screens.Screen, screens.
 func newGuideModel(t *testing.T, guide screens.GuideView) (Model, *guideRecordingScreen) {
 	t.Helper()
 	rec := &guideRecordingScreen{
-		recordingScreen: recordingScreen{title: "Guide"},
-		guide:           guide,
-		open:            true,
+		title: "Guide",
+		guide: guide,
+		open:  true,
 	}
 	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
 	return New(config.Default(), store, []screens.Screen{rec}, errRunner{}), rec
@@ -558,15 +558,13 @@ func (a *actionGuideRecordingScreen) Update(msg screens.Msg) (screens.Screen, sc
 
 func TestActionWindowSitsAboveGuide(t *testing.T) {
 	rec := &actionGuideRecordingScreen{
-		actionRecordingScreen: actionRecordingScreen{
-			recordingScreen: recordingScreen{title: "Fix"},
-			action: screens.ActionView{
-				Title:   "Turn the firewall on.",
-				Command: "ufw enable",
-				State:   screens.ActionPending,
-			},
-			open: true,
+		title: "Fix",
+		action: screens.ActionView{
+			Title:   "Turn the firewall on.",
+			Command: "ufw enable",
+			State:   screens.ActionPending,
 		},
+		open:  true,
 		guide: guideFixture(),
 	}
 	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))

@@ -508,10 +508,7 @@ func scrollRows(count, offset, cursor, height int) (int, int, int) {
 	if count <= 0 || height <= 0 {
 		return 0, 0, 0
 	}
-	offset = min(max(offset, 0), max(count-height, 0))
-	if cursor < offset {
-		offset = cursor
-	}
+	offset = min(cursor, min(max(offset, 0), max(count-height, 0)))
 	if cursor >= offset+height {
 		offset = cursor - height + 1
 	}

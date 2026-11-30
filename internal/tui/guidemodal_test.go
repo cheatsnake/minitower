@@ -81,7 +81,7 @@ func TestRenderGuideModalManualStep(t *testing.T) {
 
 func TestRenderGuideModalFitsTerminal(t *testing.T) {
 	box := renderGuideModal(guideFixture(), 80, 24)
-	for _, line := range strings.Split(box, "\n") {
+	for line := range strings.SplitSeq(box, "\n") {
 		if w := lipgloss.Width(line); w > 80 {
 			t.Errorf("window line = %d cells, want at most 80: %q", w, line)
 		}

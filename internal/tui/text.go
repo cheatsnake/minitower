@@ -37,7 +37,7 @@ func wrapCells(text string, width int) []string {
 	}
 	var lines []string
 	current := ""
-	for _, word := range strings.Fields(text) {
+	for word := range strings.FieldsSeq(text) {
 		switch {
 		case current == "":
 			current = word

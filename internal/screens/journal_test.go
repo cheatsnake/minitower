@@ -3,6 +3,7 @@ package screens
 import (
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -412,10 +413,5 @@ func contains(entries []sys.JournalEntry, text string) bool {
 
 // slicesContain reports whether the list holds want.
 func slicesContain(list []string, want string) bool {
-	for _, item := range list {
-		if item == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(list, want)
 }

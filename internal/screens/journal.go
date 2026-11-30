@@ -278,7 +278,7 @@ func (j *Journal) detailView(width, height int) view.Frame {
 		detailLine("Unit", entry.Unit),
 		view.Row(),
 	}
-	for _, text := range strings.Split(entry.Message, "\n") {
+	for text := range strings.SplitSeq(entry.Message, "\n") {
 		for _, seg := range wrapCell(text, max(width, 1)) {
 			lines = append(lines, view.Text(seg))
 		}

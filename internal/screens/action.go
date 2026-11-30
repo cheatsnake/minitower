@@ -3,6 +3,7 @@ package screens
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/cheatsnake/minitower/internal/sys"
@@ -152,8 +153,8 @@ type actionEventMsg struct {
 // command, so the window shows the reason the command gave. A command
 // that printed nothing keeps its own error.
 func failureReason(err error, output []string) error {
-	for i := len(output) - 1; i >= 0; i-- {
-		if line := strings.TrimSpace(output[i]); line != "" {
+	for _, o := range slices.Backward(output) {
+		if line := strings.TrimSpace(o); line != "" {
 			return fmt.Errorf("%w: %s", err, line)
 		}
 	}

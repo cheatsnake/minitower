@@ -38,9 +38,9 @@ func (l *logsRecordingScreen) Update(msg screens.Msg) (screens.Screen, screens.C
 func newLogsModel(t *testing.T, logs screens.LogsView) (Model, *logsRecordingScreen) {
 	t.Helper()
 	rec := &logsRecordingScreen{
-		recordingScreen: recordingScreen{title: "Logs"},
-		logs:            logs,
-		open:            true,
+		title: "Logs",
+		logs:  logs,
+		open:  true,
 	}
 	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
 	return New(config.Default(), store, []screens.Screen{rec}, errRunner{}), rec
@@ -180,16 +180,14 @@ func (a *actionLogsRecordingScreen) Update(msg screens.Msg) (screens.Screen, scr
 
 func TestActionWindowSitsAboveLogs(t *testing.T) {
 	rec := &actionLogsRecordingScreen{
-		actionRecordingScreen: actionRecordingScreen{
-			recordingScreen: recordingScreen{title: "Svc"},
-			action: screens.ActionView{
-				Title:   "Restart nginx.service",
-				Command: "systemctl restart nginx.service",
-				Output:  logsFixture(60).Lines,
-				State:   screens.ActionPending,
-			},
-			open: true,
+		title: "Svc",
+		action: screens.ActionView{
+			Title:   "Restart nginx.service",
+			Command: "systemctl restart nginx.service",
+			Output:  logsFixture(60).Lines,
+			State:   screens.ActionPending,
 		},
+		open: true,
 		logs: logsFixture(10),
 	}
 	store := config.NewStore(filepath.Join(t.TempDir(), "config.json"))

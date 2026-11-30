@@ -151,15 +151,15 @@ func ParseJournalEntries(out string) []JournalEntry {
 // parseJournalLine reads one short-iso line:
 // <time> <host> <unit>[<pid>]: <message>
 func parseJournalLine(line string) (JournalEntry, bool) {
-	timeEnd := strings.IndexByte(line, ' ')
-	if timeEnd < 0 {
+	before, after, ok0 := strings.Cut(line, " ")
+	if !ok0 {
 		return JournalEntry{}, false
 	}
-	when, ok := parseShortISOTime(line[:timeEnd])
+	when, ok := parseShortISOTime(before)
 	if !ok {
 		return JournalEntry{}, false
 	}
-	rest := line[timeEnd+1:]
+	rest := after
 	hostEnd := strings.IndexByte(rest, ' ')
 	if hostEnd < 0 {
 		return JournalEntry{}, false

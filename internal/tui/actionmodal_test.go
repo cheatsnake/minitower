@@ -46,7 +46,7 @@ func TestRenderActionModalWrapsCommand(t *testing.T) {
 	if len(command) < 3 || len(command) > actionModalMaxCommand+2 {
 		t.Errorf("command lines = %d, want a wrapped command", len(command))
 	}
-	for _, line := range strings.Split(box, "\n") {
+	for line := range strings.SplitSeq(box, "\n") {
 		if w := lipgloss.Width(line); w > 80 {
 			t.Errorf("window line = %d cells, want at most 80: %q", w, line)
 		}
