@@ -32,6 +32,7 @@ const (
 	keyScreenBack      = "esc"
 	keyScreenRefresh   = "r"
 	keyScreenBackspace = "backspace" // edits typed text
+	keyFollowToggle    = "f"         // toggles a live log follow
 
 	keyModalClose      = "esc"
 	keyModalCloseAlt   = "q" // the modal close key

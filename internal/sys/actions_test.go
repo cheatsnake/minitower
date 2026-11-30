@@ -29,6 +29,14 @@ func TestRestartCommand(t *testing.T) {
 	}
 }
 
+func TestStopCommand(t *testing.T) {
+	got := StopCommand("nginx.service")
+	want := []string{"systemctl", "stop", "nginx.service"}
+	if !slices.Equal(got, want) {
+		t.Errorf("command = %v, want %v", got, want)
+	}
+}
+
 // streamStub records every streamed command and replays one canned
 // result.
 type streamStub struct {

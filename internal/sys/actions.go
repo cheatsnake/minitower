@@ -24,9 +24,14 @@ func UpgradeCommand(names []string) []string {
 
 // RestartCommand returns the command that restarts the named systemd
 // units. One command restarts them all; systemd names the units that
-// failed.
+// failed. A stopped unit starts again.
 func RestartCommand(units []string) []string {
 	return append([]string{"systemctl", "restart"}, units...)
+}
+
+// StopCommand returns the command that stops a systemd unit.
+func StopCommand(unit string) []string {
+	return []string{"systemctl", "stop", unit}
 }
 
 // UpdateListsCommand returns the command that refreshes the package

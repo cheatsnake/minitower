@@ -92,12 +92,12 @@ func TestPagesClamp(t *testing.T) {
 		t.Errorf("page = %d, want 1", m.Page())
 	}
 
-	// Seven screens on one pane: seven pages, then the page sticks.
+	// Eight screens on one pane: eight pages, then the page sticks.
 	for range 12 {
 		m = update(m, keyMsg("]"))
 	}
-	if m.Page() != 7 {
-		t.Errorf("page = %d, want 7", m.Page())
+	if m.Page() != 8 {
+		t.Errorf("page = %d, want 8", m.Page())
 	}
 
 	// A bigger layout has fewer pages: the page is clamped down.

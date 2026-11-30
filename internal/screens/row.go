@@ -15,12 +15,15 @@ type Deps struct {
 	// output streams into the command window of a screen. A nil Act
 	// reuses Run when it can stream.
 	Act sys.Streamer
+	// Follow streams live log lines. It has no timeout, unlike Act: a
+	// follow runs until the screen stops it. A nil Follow reuses Act.
+	Follow sys.Streamer
 	// EOL resolves distro support end days. A nil EOL leaves the
 	// support end unknown: the screen then shows no warning.
 	EOL sys.EOLResolver
 }
 
-// NewRow returns the seven screens of the screen row, in order.
+// NewRow returns the eight screens of the screen row, in order.
 func NewRow(deps Deps) []Screen {
 	return []Screen{
 		NewChecklist(deps.Run, deps.Act, checks.All),
@@ -30,5 +33,6 @@ func NewRow(deps Deps) []Screen {
 		NewUsers(deps.Run),
 		NewFail2ban(deps.Run, deps.Act),
 		NewJournal(deps.Run),
+		NewServices(deps.Run, deps.Act, deps.Follow),
 	}
 }

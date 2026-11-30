@@ -52,6 +52,8 @@ type Model struct {
 	saveErr   string // last settings save error, shown in the modal
 
 	actionScroll int // lines the command window scrolled up from the tail
+	logsScroll   int // lines the logs window scrolled up from the tail
+	logsLines    int // log lines seen at the last scroll sync
 }
 
 // New returns the root model for the given screen row. The runner
@@ -117,6 +119,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		next, cmd := m.screens[msg.screen].Update(msg.msg)
 		m.screens[msg.screen] = next
+		m.syncLogsScroll()
 		return m, screenCmd(msg.screen, cmd)
 	case saveSettingsMsg:
 		if msg.err != nil {
@@ -155,8 +158,12 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.actionScroll = 0
 		return m.handleGuideKey(msg, owner)
 	}
+	if logs, owner, ok := m.logsWindow(); ok {
+		return m.handleLogsKey(msg, logs, owner)
+	}
 	// No command window: a scroll left by the last one means nothing.
 	m.actionScroll = 0
+	m.logsScroll = 0
 	switch msg.String() {
 	case keyQuit:
 		// A running action owns the app: quitting in the middle of an
@@ -283,6 +290,56 @@ func (m Model) handleGuideKey(msg tea.KeyMsg, owner int) (tea.Model, tea.Cmd) {
 	return m.sendInput(owner, input)
 }
 
+// handleLogsKey handles keys while a logs window is open. The window
+// owns the keys: the arrows and j/k scroll the lines, f toggles the
+// live follow, esc (and q) close the window, and every other key
+// waits.
+func (m Model) handleLogsKey(msg tea.KeyMsg, logs screens.LogsView, owner int) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case keyScreenBack, keyQuit:
+		return m.sendLogsKey(owner, screens.Input{Kind: screens.InputBack})
+	case keyFollowToggle:
+		next, cmd := m.sendLogsKey(owner, screens.Input{Kind: screens.InputRune, Rune: 'f'})
+		// A follow that just started jumps back to the live tail.
+		if view, _, ok := next.logsWindow(); ok && view.Following {
+			next.logsScroll = 0
+		}
+		return next, cmd
+	case keyScreenUp, keyScreenUpAlt:
+		limit := max(len(logs.Lines)-logsWindowRows(logs, m.width, m.height), 0)
+		m.logsScroll = min(m.logsScroll+1, limit)
+	case keyScreenDown, keyScreenDownAlt:
+		m.logsScroll = max(m.logsScroll-1, 0)
+	}
+	return m, nil
+}
+
+// sendLogsKey forwards a key to the screen that owns the logs window
+// and resets the scroll when the window closes.
+func (m Model) sendLogsKey(owner int, input screens.Input) (Model, tea.Cmd) {
+	next, cmd := m.sendInput(owner, input)
+	if _, _, ok := next.logsWindow(); !ok {
+		next.logsScroll = 0
+		next.logsLines = 0
+	}
+	return next, cmd
+}
+
+// syncLogsScroll keeps the reading position while a live stream adds
+// lines. The scroll counts up from the tail, so growing output must
+// grow the distance when the user scrolled away from the tail.
+func (m *Model) syncLogsScroll() {
+	logs, _, ok := m.logsWindow()
+	if !ok {
+		m.logsScroll, m.logsLines = 0, 0
+		return
+	}
+	if m.logsScroll > 0 {
+		m.logsScroll = max(m.logsScroll+len(logs.Lines)-m.logsLines, 0)
+	}
+	m.logsLines = len(logs.Lines)
+}
+
 // actionViewer is a screen with a command window: a pending action, a
 // running command, or its result.
 type actionViewer interface {
@@ -323,6 +380,27 @@ func (m Model) guideWindow() (screens.GuideView, int, bool) {
 	}
 	guide, open := viewer.GuideView()
 	return guide, index, open
+}
+
+// logsViewer is a screen with a logs window: the journal lines of one
+// unit, and their live follow.
+type logsViewer interface {
+	LogsView() (screens.LogsView, bool)
+}
+
+// logsWindow returns the logs window of the focused screen and its
+// screen index.
+func (m Model) logsWindow() (screens.LogsView, int, bool) {
+	index := m.focusedScreen()
+	if index < 0 {
+		return screens.LogsView{}, 0, false
+	}
+	viewer, ok := m.screens[index].(logsViewer)
+	if !ok {
+		return screens.LogsView{}, 0, false
+	}
+	logs, open := viewer.LogsView()
+	return logs, index, open
 }
 
 // focusedScreen returns the screen row index of the focused pane, or
@@ -496,6 +574,9 @@ func (m Model) View() string {
 	if m.modalOpen {
 		view = m.viewModal(view)
 	}
+	if logs, _, ok := m.logsWindow(); ok {
+		view = m.viewLogsModal(view, logs)
+	}
 	if guide, _, ok := m.guideWindow(); ok {
 		view = m.viewGuideModal(view, guide)
 	}
@@ -553,6 +634,14 @@ func (m Model) viewGuideModal(base string, guide screens.GuideView) string {
 // viewActionModal draws the command window over the rendered view.
 func (m Model) viewActionModal(base string, action screens.ActionView) string {
 	box := renderActionModal(action, m.actionScroll, m.width, m.height)
+	top := (m.height - lipgloss.Height(box)) / 2
+	left := (m.width - lipgloss.Width(box)) / 2
+	return Overlay(base, box, max(top, 0), max(left, 0))
+}
+
+// viewLogsModal draws the logs window over the rendered view.
+func (m Model) viewLogsModal(base string, logs screens.LogsView) string {
+	box := renderLogsModal(logs, m.logsScroll, m.width, m.height)
 	top := (m.height - lipgloss.Height(box)) / 2
 	left := (m.width - lipgloss.Width(box)) / 2
 	return Overlay(base, box, max(top, 0), max(left, 0))

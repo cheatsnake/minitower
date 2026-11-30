@@ -6,7 +6,7 @@ that helps users secure simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
 ## Project status
 
 - Live screens: Checklist, SSH logins, System & packages, Ports &
-  firewall, Users, Fail2ban, Journal.
+  firewall, Users, Fail2ban, Journal, Services.
 - Live status bar: CPU, RAM, disk, uptime, load, sessions, net rates, procs.
 - Every system change runs in the command window.
 - The checklist runs the checks of `internal/checks`: the firewall,
@@ -65,22 +65,28 @@ Dependencies point one way only:
   `Screen`, `Msg`, `Cmd`, `Input`, `Tick`, `Focus`. `action.go`: shared
   command-window state (`actionRun`, `ActionView`, `ActionState`).
   `checklist.go`: the checklist screen and its guide-window model
-  (`GuideView`, `GuideStep`). `select.go`:
+  (`GuideView`, `GuideStep`). `logs.go`: shared logs-window state
+  (`LogsView`, `logsRun`). `select.go`:
   selection bar. `tabbar.go`: pinned tabs. `row.go`: `NewRow`.
 - `internal/sys` — all system reads. `Runner`/`OSRunner` (5s;
-  `NewActionRunner` 10min, keeps stderr); `Streamer`/`Stream`/`StartAction`
+  `NewActionRunner` 10min, keeps stderr; `NewFollowRunner` no timeout for
+  live streams); `Streamer`/`Stream`/`StartAction`
   stream action output; pure argv builders (`UpgradeCommand`, `RestartCommand`,
-  `UpdateListsCommand`, `UFWAllowCommand`, `UFWDenyCommand`, `KillCommand`,
-  `DockerStopCommand`, `Fail2banBanCommand`, `Fail2banUnbanCommand`);
+  `StopCommand`, `UpdateListsCommand`, `UFWAllowCommand`, `UFWDenyCommand`,
+  `KillCommand`, `DockerStopCommand`, `Fail2banBanCommand`,
+  `Fail2banUnbanCommand`, `UnitLogsCommand`, `UnitLogsFollowCommand`);
   `Fetcher`/`OSFetcher` (5s); collectors plus pure
   parsers. `EOLSource` caches endoflife.date (stale page on fetch failure);
   `ListsUpdated` (apt stamp, then index times); `ReadPorts` (`ss`, `ps`, ufw,
   Docker), `ReadUFW` (state read with a root probe for blind failures),
   `SystemPort`, `MatchUFW`; `ReadJournal`/`ReadJournalContext`
-  (error list, PID 1 access probe); `Sampler`.
+  (error list, PID 1 access probe); `ReadServices`/`ReadServiceFacts`
+  (`systemctl list-units`, `systemctl show`), `ReadUnitLogs`
+  (`journalctl -u`, access probe on an empty read); `Sampler`.
 - `internal/tui` — root model, pane grid, status bar, settings modal, command
-  window (`actionmodal.go`), guide window (`guidemodal.go`), focus sync, key
-  translation, `view.Frame` renderer, 1s clock, message routing.
+  window (`actionmodal.go`), guide window (`guidemodal.go`), logs window
+  (`logmodal.go`), focus sync, key translation, `view.Frame` renderer, 1s
+  clock, message routing.
 
 ### Runtime data flow
 
@@ -103,6 +109,10 @@ Dependencies point one way only:
   window and gives it the keys: arrows and `j`/`k` become `InputUp`/`InputDown`,
   enter becomes `InputSelect`, esc and `q` become `InputBack`. While both
   windows show, the command window sits on top and owns the keys.
+- A screen with a logs window returns `LogsView()`. The root overlays it and
+  gives it the keys: arrows and `j`/`k` scroll (the root keeps the offset),
+  `f` becomes `InputRune` (`f` toggles the live follow in the screen), esc and
+  `q` become `InputBack`. The command window sits above the logs window.
 
 ### Key bindings
 
@@ -143,6 +153,14 @@ confirms, esc cancels) or unban every host of the jail with one command.
 lines of its unit, esc goes back. The screen warns when the account cannot
 read the system journal, so an empty list is never mistaken for a healthy one.
 
+**Services.** One table: failed units first, then running ones, then stopped
+ones, with a summary line that counts each class. Arrows walk, enter opens the
+detail page with the compact facts from `systemctl show` (loaded, active, main
+PID, memory), esc goes back. There, arrows mark an action and enter runs it:
+show the logs, restart the unit (a stopped unit starts again), or stop a
+running one. The detail page reloads its facts after an action and on every
+refresh.
+
 **Command window.** Shows the exact command and live output. Enter runs or
 closes; esc/q closes; arrows scroll. While running, keys are ignored (`q`
 waits, `ctrl+c` still quits). A failure shows the last printed line.
@@ -153,6 +171,13 @@ the marked step's command, esc/q goes back to the list. Steps that need root
 say so next to the command; a step without a command explains itself and runs
 nothing. When the steps run taller than the window, they scroll around the
 marked step.
+
+**Logs window.** Shows the last journal lines of one unit. Arrows and `j`/`k`
+scroll, `f` toggles the live follow (`journalctl -f`): new lines keep the view
+at the tail while it sits there, and scrolling up holds the reading position.
+esc/q closes the window and stops the follow. A follow that fails shows the
+reason; an empty list tells a quiet unit from an account that cannot read the
+system journal.
 
 ## Code style
 
@@ -193,7 +218,7 @@ marked step.
   settings I/O.
 - Collector errors become rendered state, never panics.
 - Keep screen order fixed: checklist, SSH logins, system & packages, ports,
-  Users, fail2ban, journal.
+  Users, fail2ban, journal, services.
 
 ## Testing rules
 

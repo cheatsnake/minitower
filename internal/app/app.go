@@ -24,7 +24,12 @@ func Run() error {
 
 	run := sys.NewOSRunner()
 	act := sys.NewActionRunner()
-	row := screens.NewRow(screens.Deps{Run: run, Act: act, EOL: newEOLSource()})
+	row := screens.NewRow(screens.Deps{
+		Run:    run,
+		Act:    act,
+		Follow: sys.NewFollowRunner(),
+		EOL:    newEOLSource(),
+	})
 	program := tea.NewProgram(tui.New(settings, store, row, run), tea.WithAltScreen())
 	_, err := program.Run()
 	return err

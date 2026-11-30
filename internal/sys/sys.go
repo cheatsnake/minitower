@@ -51,10 +51,23 @@ func NewActionRunner() *OSRunner {
 	return &OSRunner{timeout: ActionTimeout, action: true}
 }
 
+// NewFollowRunner returns the runner for live log streams. It has no
+// timeout: a follow runs until the caller cancels its context.
+func NewFollowRunner() *OSRunner { return &OSRunner{} }
+
+// withTimeout bounds one run. A runner without a timeout, the follow
+// runner, keeps the context as given.
+func (r OSRunner) withTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if r.timeout <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, r.timeout)
+}
+
 // Run implements Runner. A command that runs longer than the timeout
 // of the runner is stopped.
 func (r OSRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	ctx, cancel := r.withTimeout(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	var out bytes.Buffer
@@ -75,7 +88,7 @@ func (r OSRunner) Run(ctx context.Context, name string, args ...string) (string,
 // change the system: the output of stdout and stderr arrives as one
 // stream, line by line, while the command runs.
 func (r OSRunner) Stream(ctx context.Context, out func(line string), name string, args ...string) error {
-	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	ctx, cancel := r.withTimeout(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = actionEnv()
