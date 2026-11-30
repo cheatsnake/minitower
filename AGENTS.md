@@ -9,6 +9,9 @@ that helps users secure simple Linux VPS servers (Debian 12+, Ubuntu 22.04+).
   firewall, Users, Fail2ban, Journal, Services.
 - Live status bar: CPU, RAM, disk, uptime, load, sessions, net rates, procs.
 - Every system change runs in the command window.
+- The Users screen manages the regular accounts: create a user with `n`,
+  and delete one, change its password, add it to or remove it from the
+  sudo group, or set its public SSH key from the account menu.
 - The checklist runs the checks of `internal/checks`: the firewall,
   journal persistence and its size cap, time sync, automatic security
   updates, an admin user with sudo, SSH password logins, SSH root
@@ -68,15 +71,23 @@ Dependencies point one way only:
   command-window state (`actionRun`, `ActionView`, `ActionState`).
   `checklist.go`: the checklist screen and its guide-window model
   (`GuideView`, `GuideStep`). `logs.go`: shared logs-window state
-  (`LogsView`, `logsRun`). `select.go`:
+  (`LogsView`, `logsRun`). `form.go`/`menu.go`: shared form and menu window
+  models (`FormView`, `MenuView`); `users.go`: the users screen, its create
+  form, and its account menu. `select.go`:
   selection bar. `tabbar.go`: pinned tabs. `row.go`: `NewRow`.
 - `internal/sys` — all system reads. `Runner`/`OSRunner` (5s;
   `NewActionRunner` 10min, keeps stderr; `NewFollowRunner` no timeout for
   live streams); `Streamer`/`Stream`/`StartAction`
-  stream action output; pure argv builders (`UpgradeCommand`, `RestartCommand`,
+  stream action output, and `InputStreamer`/`StreamInput` feed hidden input
+  (passwords, keys) that never shows in the command window; pure argv builders
+  (`UpgradeCommand`, `RestartCommand`,
   `StopCommand`, `UpdateListsCommand`, `UFWAllowCommand`, `UFWDenyCommand`,
   `KillCommand`, `DockerStopCommand`, `Fail2banBanCommand`,
-  `Fail2banUnbanCommand`, `UnitLogsCommand`, `UnitLogsFollowCommand`);
+  `Fail2banUnbanCommand`, `UnitLogsCommand`, `UnitLogsFollowCommand`,
+  `AddUserCommand`, `CreateUserCommand`, `DeleteUserCommand`,
+  `AddToSudoCommand`, `RemoveFromSudoCommand`, `SetSSHKeyCommand`) plus their
+  input builders (`SetPasswordInput`, `SetSSHKeyInput`) and login rules
+  (`ValidLogin`, `CleanRealName`);
   `Fetcher`/`OSFetcher` (5s); collectors plus pure
   parsers. `EOLSource` caches endoflife.date (stale page on fetch failure);
   `ListsCache`/`ListsRecorder` keep the date of the last package list update
@@ -88,7 +99,8 @@ Dependencies point one way only:
   (`journalctl -u`, access probe on an empty read); `Sampler`.
 - `internal/tui` — root model, pane grid, status bar, settings modal, command
   window (`actionmodal.go`), guide window (`guidemodal.go`), logs window
-  (`logmodal.go`), focus sync, key translation, `view.Frame` renderer, 1s
+  (`logmodal.go`), form window (`formmodal.go`), menu window (`menumodal.go`),
+  pane title hints, focus sync, key translation, `view.Frame` renderer, 1s
   clock, message routing.
 
 ### Runtime data flow
@@ -116,6 +128,16 @@ Dependencies point one way only:
   gives it the keys: arrows and `j`/`k` scroll (the root keeps the offset),
   `f` becomes `InputRune` (`f` toggles the live follow in the screen), esc and
   `q` become `InputBack`. The command window sits above the logs window.
+- A screen with a form returns `FormView()`. The root overlays the form window
+  and gives it the keys: arrows become `InputUp`/`InputDown`, runes and
+  backspace edit the focused field (`InputRune`/`InputBackspace`; a space
+  arrives as a rune, and `j`, `k`, `q` are text), enter becomes `InputSelect`,
+  esc becomes `InputBack`.
+- A screen with a menu returns `MenuView()`. The root overlays the menu window
+  and gives it the keys like the guide window: arrows and `j`/`k` walk the
+  actions, enter selects, esc and `q` close.
+- A screen may show a key hint right of its pane title through the optional
+  `TitleHint() string` method; Users shows "n new user" on its regular tab.
 
 ### Key bindings
 
@@ -148,6 +170,16 @@ allow/block/remove a ufw rule, kill (SIGTERM/SIGKILL), or stop a Docker
 container. Docker ports show `docker △` and never offer ufw changes that
 Docker would bypass.
 
+**Users.** Left/right switch Regular/System tabs, arrows walk. The regular
+table adds a SUDO column (`yes`, `—`, or `?` when the group read failed). `n`
+opens the create form (login, real name, password); enter opens the action menu
+of an account: delete the user with its home, change the password, add it to
+the sudo group or remove it from that group, or set a public SSH key (appended
+to the account's `~/.ssh/authorized_keys`). A delete or a group change opens
+the pending command window as the confirmation. Forms check the input before
+they open a command; the password and the key travel as hidden input and never
+show in the command line. The system tab is read-only.
+
 **Fail2ban.** Arrows walk the jails, enter opens a jail. The detail page shows
 the watched logs, the failed and banned counters, and the banned hosts: enter
 on a host unbans it. The actions ban a typed host (backspace deletes, enter
@@ -167,7 +199,9 @@ refresh.
 
 **Command window.** Shows the exact command and live output. Enter runs or
 closes; esc/q closes; arrows scroll. While running, keys are ignored (`q`
-waits, `ctrl+c` still quits). A failure shows the last printed line.
+waits, `ctrl+c` still quits). A failure shows the last printed line. A command
+that reads hidden input, like `chpasswd`, says so next to the command; the
+input itself never shows.
 
 **Guide window.** Shows the issue, its current state, why it matters, and the
 fix steps. Arrows and `j`/`k` mark a step, enter opens the command window for
@@ -203,11 +237,12 @@ system journal.
   `os/exec` or `net/http` in screens or collectors. Parsers are pure and
   tested; broken input lines are skipped, never fatal.
 - System changes use `sys.Streamer` (`Deps.Act` from `NewActionRunner`): long
-  timeout, stderr kept, noninteractive. Argv comes from pure builders. A screen
-  with an action embeds `actionRun`, reports `Busy()` and `ActionView()`, shows
-  a busy line, ignores keys, keeps the failure's last line, and reloads when
-  done. The root keeps the app open while busy (`q` waits, `ctrl+c` quits). The
-  checklist reuses this window.
+  timeout, stderr kept, noninteractive. Argv comes from pure builders. Secrets
+  travel as hidden input through `sys.InputStreamer`, never through argv. A
+  screen with an action embeds `actionRun`, reports `Busy()` and `ActionView()`,
+  shows a busy line, ignores keys, keeps the failure's last line, and reloads
+  when done. The root keeps the app open while busy (`q` waits, `ctrl+c`
+  quits). The checklist reuses this window.
 - Views emit plain `view.Frame` text; no ANSI, short rows. Tables use
   `renderTable` (content-sized columns, two-cell gap, wrap). Long tables scroll
   with `layoutTable`/`scrollTable`: the screen owns the offset, but only `View`

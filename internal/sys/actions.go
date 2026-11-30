@@ -111,10 +111,12 @@ type ActionEvent struct {
 }
 
 // StartAction runs the command in its own goroutine and streams its
-// output as events. The channel closes after the end event, so the
-// reader stops waiting on Done. The goroutine lives here, never in a
-// screen: screens only wait for the next event.
-func StartAction(ctx context.Context, streamer Streamer, argv []string) <-chan ActionEvent {
+// output as events. input, when not empty, is sent to the command as
+// its standard input, hidden from the command window. The channel
+// closes after the end event, so the reader stops waiting on Done. The
+// goroutine lives here, never in a screen: screens only wait for the
+// next event.
+func StartAction(ctx context.Context, streamer Streamer, argv []string, input string) <-chan ActionEvent {
 	events := make(chan ActionEvent, 64)
 	if streamer == nil {
 		events <- ActionEvent{Done: true, Err: errors.New("no action runner configured")}
@@ -128,9 +130,18 @@ func StartAction(ctx context.Context, streamer Streamer, argv []string) <-chan A
 	}
 	go func() {
 		defer close(events)
-		err := streamer.Stream(ctx, func(line string) {
-			events <- ActionEvent{Line: line}
-		}, argv[0], argv[1:]...)
+		var err error
+		if input == "" {
+			err = streamer.Stream(ctx, func(line string) {
+				events <- ActionEvent{Line: line}
+			}, argv[0], argv[1:]...)
+		} else if inputer, ok := streamer.(InputStreamer); ok {
+			err = inputer.StreamInput(ctx, input, func(line string) {
+				events <- ActionEvent{Line: line}
+			}, argv[0], argv[1:]...)
+		} else {
+			err = errors.New("the action runner cannot send hidden input")
+		}
 		events <- ActionEvent{Done: true, Err: err}
 	}()
 	return events

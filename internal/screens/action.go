@@ -33,11 +33,12 @@ const (
 // output as it arrives, and the state. The interface draws it as a
 // window over the panes and forwards enter and esc to the screen.
 type ActionView struct {
-	Title   string      // what the action does, e.g. "Upgrade 6 packages"
-	Command string      // the command line that runs
-	Output  []string    // printed lines, oldest first
-	State   ActionState // pending, running, done, or failed
-	Err     error       // why the command failed, when State is ActionFailed
+	Title       string      // what the action does, e.g. "Upgrade 6 packages"
+	Command     string      // the command line that runs
+	Output      []string    // printed lines, oldest first
+	State       ActionState // pending, running, done, or failed
+	Err         error       // why the command failed, when State is ActionFailed
+	HiddenInput bool        // the command reads its input from this window, hidden
 }
 
 // actionRun is the action window state of a screen: one command at a
@@ -48,16 +49,18 @@ type actionRun struct {
 	state  ActionState
 	title  string
 	argv   []string
+	input  string // hidden input for the command, "" for none
 	output []string
 	err    error
 	events <-chan sys.ActionEvent
 }
 
 // begin puts an action in the window, waiting for the user to run it.
-func (a *actionRun) begin(title string, argv []string) {
+func (a *actionRun) begin(title string, argv []string, input string) {
 	a.state = ActionPending
 	a.title = title
 	a.argv = argv
+	a.input = input
 	a.output = nil
 	a.err = nil
 	a.events = nil
@@ -76,11 +79,12 @@ func (a *actionRun) view() (ActionView, bool) {
 		return ActionView{}, false
 	}
 	return ActionView{
-		Title:   a.title,
-		Command: strings.Join(a.argv, " "),
-		Output:  a.output,
-		State:   a.state,
-		Err:     a.err,
+		Title:       a.title,
+		Command:     strings.Join(a.argv, " "),
+		Output:      a.output,
+		State:       a.state,
+		Err:         a.err,
+		HiddenInput: a.input != "",
 	}, true
 }
 
@@ -89,6 +93,7 @@ func (a *actionRun) close() {
 	a.state = actionIdle
 	a.title = ""
 	a.argv = nil
+	a.input = ""
 	a.output = nil
 	a.err = nil
 	a.events = nil
@@ -101,7 +106,7 @@ func (a *actionRun) start(streamer sys.Streamer) Cmd {
 		return nil
 	}
 	a.state = ActionRunning
-	a.events = sys.StartAction(context.Background(), streamer, a.argv)
+	a.events = sys.StartAction(context.Background(), streamer, a.argv, a.input)
 	return waitActionEvent(a.events)
 }
 

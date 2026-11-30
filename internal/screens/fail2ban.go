@@ -342,7 +342,7 @@ func (f *Fail2ban) resetBanInput() {
 // beginAction opens the command window for an action and waits for
 // the user to run it.
 func (f *Fail2ban) beginAction(action fail2banAction) {
-	f.action.begin(action.title(), action.argv())
+	f.action.begin(action.title(), action.argv(), "")
 	f.current = action
 	f.note, f.noteErr = "", nil
 }

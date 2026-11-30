@@ -379,7 +379,7 @@ func (s *System) updateInput(in Input) (Screen, Cmd) {
 // beginAction opens the command window for an action and waits for
 // the user to run it.
 func (s *System) beginAction(action systemAction) {
-	s.action.begin(action.title(), action.argv())
+	s.action.begin(action.title(), action.argv(), "")
 	s.current = action
 	s.note, s.noteErr = "", nil
 }

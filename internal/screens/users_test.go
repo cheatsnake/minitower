@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,7 +78,7 @@ func TestPlaceholder(t *testing.T) {
 }
 
 func TestUsersInitLoads(t *testing.T) {
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 	cmd := u.Init()
 	if cmd == nil {
 		t.Fatal("Init should load the user list")
@@ -92,7 +94,7 @@ func TestUsersInitLoads(t *testing.T) {
 }
 
 func TestUsersUpdate(t *testing.T) {
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 	next, _ := u.Update(usersLoaded{
 		users: []sys.User{
 			{Name: "alice", UID: 1000},
@@ -130,7 +132,7 @@ func TestUsersUpdate(t *testing.T) {
 }
 
 func TestUsersTabs(t *testing.T) {
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 	u.Update(usersLoaded{users: []sys.User{
 		{Name: "root", UID: 0, Home: "/root", Shell: "/usr/bin/zsh"},
 		{Name: "daemon", UID: 1, Shell: "/usr/sbin/nologin"},
@@ -174,7 +176,7 @@ func TestUsersTabs(t *testing.T) {
 }
 
 func TestUsersEmptyTab(t *testing.T) {
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 	u.Update(usersLoaded{users: []sys.User{
 		{Name: "root", UID: 0, Shell: "/usr/bin/zsh"},
 	}})
@@ -194,7 +196,7 @@ func TestUsersEmptyTab(t *testing.T) {
 }
 
 func TestUsersCursorClampedAfterLoad(t *testing.T) {
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 	first := make([]sys.User, 5)
 	for i := range first {
 		first[i] = sys.User{Name: fmt.Sprintf("user%d", i), UID: 1000 + i}
@@ -231,7 +233,7 @@ func TestUsersCursorClampedAfterLoad(t *testing.T) {
 }
 
 func TestUsersView(t *testing.T) {
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 
 	// Loading state.
 	frame := u.View(40, 10)
@@ -258,7 +260,7 @@ func TestUsersView(t *testing.T) {
 }
 
 func TestUsersTableView(t *testing.T) {
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 	u.Update(usersLoaded{users: []sys.User{
 		{Name: "alice", UID: 1000, RealName: "Alice Smith", Home: "/home/alice", Shell: "/bin/zsh"},
 		{Name: "bob", UID: 1001, RealName: "Bob", Home: "/home/bob", Shell: "/bin/bash"},
@@ -324,7 +326,7 @@ func TestUsersTableView(t *testing.T) {
 }
 
 func TestUsersHidesNoLoginShells(t *testing.T) {
-	rows := userTableRows([]sys.User{
+	rows := systemUserTableRows([]sys.User{
 		{Name: "bin", Shell: "/usr/sbin/nologin"},
 		{Name: "arch", Shell: "/usr/bin/nologin"},
 		{Name: "sync", Shell: "/bin/false"},
@@ -345,7 +347,7 @@ func TestUsersScrollsToCursor(t *testing.T) {
 	for i := range users {
 		users[i] = sys.User{Name: fmt.Sprintf("user%02d", i), UID: 1000 + i}
 	}
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 	u.Update(usersLoaded{users: users})
 
 	// A small pane shows four rows; the view fills exactly the pane.
@@ -384,16 +386,21 @@ func TestUsersScrollsToCursor(t *testing.T) {
 }
 
 func TestUsersTableNarrowPane(t *testing.T) {
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 	u.Update(usersLoaded{users: []sys.User{
 		{Name: "verylongusername", UID: 1000, RealName: "Alice Smith", Home: "/home/alice", Shell: "/usr/local/bin/fish"},
 	}})
 
 	// A narrow pane keeps every value: the columns shrink and the wide
-	// cells wrap.
+	// cells wrap. The sudo column takes its own share of the width.
 	frame := u.View(30, 24)
 	joined := frameText(frame)
-	for _, want := range []string{"verylo", "nguser", "Alice", "Smith", "/usr/lo", "cal/bin", "/fish"} {
+	for _, want := range []string{
+		"very", "long", "user", "name",
+		"Alic", "e", "Smit", "h",
+		"/usr/", "local", "/bin/", "fish",
+		"SUDO", "—",
+	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("narrow view lost %q: %q", want, joined)
 		}
@@ -411,6 +418,434 @@ func TestUsersTableNarrowPane(t *testing.T) {
 	}
 }
 
+// usersRunner answers the user list and the sudo group: alice has
+// sudo, bob does not.
+func usersRunner() *stubRunner {
+	return &stubRunner{answers: map[string]stubResult{
+		"getent passwd": {out: "root:x:0:0:root:/root:/bin/bash\n" +
+			"alice:x:1000:1000:Alice Smith:/home/alice:/bin/bash\n" +
+			"bob:x:1001:1001:Bob:/home/bob:/bin/bash\n"},
+		"getent group sudo": {out: "sudo:x:27:alice\n"},
+	}}
+}
+
+// loadedUsers returns a users screen with the fixture read applied.
+func loadedUsers(t *testing.T, act sys.Streamer) *Users {
+	t.Helper()
+	u := NewUsers(usersRunner(), act)
+	u.Update(u.Init()())
+	return u
+}
+
+// menuLabels returns the option labels of a menu window.
+func menuLabels(menu MenuView) []string {
+	labels := make([]string, len(menu.Options))
+	for i, option := range menu.Options {
+		labels[i] = option.Label
+	}
+	return labels
+}
+
+// typeUserText types one string into the open form as runes.
+func typeUserText(u *Users, text string) {
+	for _, r := range text {
+		u.Update(Input{Kind: InputRune, Rune: r})
+	}
+}
+
+// runUsersWindow starts the pending command, feeds every event back,
+// and runs the reload that follows the end.
+func runUsersWindow(t *testing.T, u *Users) {
+	t.Helper()
+	window, ok := u.ActionView()
+	if !ok || window.State != ActionPending {
+		t.Fatalf("window = %+v, want a pending one", window)
+	}
+	_, cmd := u.Update(Input{Kind: InputSelect})
+	if cmd == nil {
+		t.Fatal("enter on a pending window should start the command")
+	}
+	for range 1000 {
+		msg, ok := cmd().(actionEventMsg)
+		if !ok {
+			t.Fatalf("the stream produced %T, want actionEventMsg", msg)
+		}
+		_, next := u.Update(msg)
+		if msg.event.Done {
+			if next != nil {
+				u.Update(next())
+			}
+			return
+		}
+		if next == nil {
+			t.Fatal("the stream stopped before its end")
+		}
+		cmd = next
+	}
+	t.Fatal("the action did not end")
+}
+
+// inputStreamStub records the hidden input of every command it runs.
+type inputStreamStub struct {
+	streamStub
+	inputs []string
+}
+
+// StreamInput implements sys.InputStreamer.
+func (s *inputStreamStub) StreamInput(ctx context.Context, input string, out func(string), name string, args ...string) error {
+	s.inputs = append(s.inputs, input)
+	return s.Stream(ctx, out, name, args...)
+}
+
+func TestUsersSudoColumn(t *testing.T) {
+	u := loadedUsers(t, nil)
+	joined := frameText(u.View(80, 24))
+	if !strings.Contains(joined, "SUDO") {
+		t.Errorf("view lost the sudo column: %q", joined)
+	}
+
+	rows := regularUserTableRows(u.tabs[usersTabRegular].users, u.sudo, u.sudoUnknown)
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2", len(rows))
+	}
+	if rows[0].cells[3].text != "yes" || rows[1].cells[3].text != "—" {
+		t.Errorf("sudo cells = %q, %q, want yes and a dash",
+			rows[0].cells[3].text, rows[1].cells[3].text)
+	}
+	if !frameHasStyle(u.View(80, 24), view.StyleOK) {
+		t.Error("the sudo member should read in the ok style")
+	}
+
+	// The system tab has no sudo column.
+	u.Update(Input{Kind: InputRight})
+	if strings.Contains(frameText(u.View(80, 24)), "SUDO") {
+		t.Error("the system tab should show no sudo column")
+	}
+}
+
+func TestUsersSudoUnknown(t *testing.T) {
+	run := &stubRunner{answers: map[string]stubResult{
+		"getent passwd": {out: "alice:x:1000:1000:Alice:/home/alice:/bin/bash\n"},
+		"getent group sudo": {
+			err: fmt.Errorf("getent: %w", exec.ErrNotFound),
+		},
+	}}
+	u := NewUsers(run, nil)
+	u.Update(u.Init()())
+	if !u.sudoUnknown {
+		t.Fatal("a missing getent should leave the sudo state unknown")
+	}
+	rows := regularUserTableRows(u.tabs[usersTabRegular].users, u.sudo, true)
+	if rows[0].cells[3].text != "?" {
+		t.Errorf("sudo cell = %q, want a question mark", rows[0].cells[3].text)
+	}
+}
+
+func TestUsersTitleHint(t *testing.T) {
+	u := loadedUsers(t, nil)
+	if got := u.TitleHint(); got != "n new user" {
+		t.Errorf("regular hint = %q, want the create key", got)
+	}
+	u.Update(Input{Kind: InputRight})
+	if got := u.TitleHint(); got != "" {
+		t.Errorf("system hint = %q, want none", got)
+	}
+}
+
+func TestUsersCreateForm(t *testing.T) {
+	u := loadedUsers(t, &streamStub{})
+	u.Update(Input{Kind: InputRune, Rune: 'n'})
+	form, ok := u.FormView()
+	if !ok || form.Title != "Create a new user" || len(form.Fields) != 3 {
+		t.Fatalf("form = %+v, open = %v", form, ok)
+	}
+
+	// Fill the form: login, a real name with a space, and a password.
+	typeUserText(u, "carol")
+	u.Update(Input{Kind: InputDown})
+	typeUserText(u, "Carol Jones")
+	u.Update(Input{Kind: InputBackspace})
+	u.Update(Input{Kind: InputDown})
+	typeUserText(u, "s3cret!")
+	form, _ = u.FormView()
+	if form.Fields[0].Value != "carol" || form.Fields[1].Value != "Carol Jone" ||
+		form.Fields[2].Value != "s3cret!" {
+		t.Errorf("fields = %+v", form.Fields)
+	}
+	if !form.Fields[2].Secret || form.Fields[0].Secret {
+		t.Errorf("secret flags = %+v", form.Fields)
+	}
+
+	// Submit opens the pending command window without running it.
+	u.Update(Input{Kind: InputSelect})
+	if _, ok := u.FormView(); ok {
+		t.Error("submit should close the form")
+	}
+	action, ok := u.ActionView()
+	if !ok || action.State != ActionPending {
+		t.Fatalf("action = %+v, open = %v", action, ok)
+	}
+	if !strings.Contains(action.Command, "useradd") ||
+		!strings.Contains(action.Command, "chpasswd") {
+		t.Errorf("command = %q, want the create and password commands", action.Command)
+	}
+	if !action.HiddenInput {
+		t.Error("the create action should send hidden input")
+	}
+
+	// Esc drops the pending window without running it.
+	u.Update(Input{Kind: InputBack})
+	if _, ok := u.ActionView(); ok {
+		t.Error("esc on a pending window should drop it")
+	}
+}
+
+func TestUsersCreateFormValidation(t *testing.T) {
+	u := loadedUsers(t, nil)
+	u.Update(Input{Kind: InputRune, Rune: 'n'})
+	u.Update(Input{Kind: InputSelect}) // an empty login
+	form, _ := u.FormView()
+	if form.Err == "" || form.Cursor != 0 {
+		t.Errorf("empty login: err = %q, cursor = %d", form.Err, form.Cursor)
+	}
+
+	// An existing account is refused.
+	typeUserText(u, "alice")
+	u.Update(Input{Kind: InputSelect})
+	form, _ = u.FormView()
+	if !strings.Contains(form.Err, "already exists") {
+		t.Errorf("existing login: err = %q", form.Err)
+	}
+
+	// A valid login without a password is refused.
+	for range 5 {
+		u.Update(Input{Kind: InputBackspace})
+	}
+	typeUserText(u, "carol")
+	u.Update(Input{Kind: InputSelect})
+	form, _ = u.FormView()
+	if form.Err != "Enter a password." || form.Cursor != 2 {
+		t.Errorf("empty password: err = %q, cursor = %d", form.Err, form.Cursor)
+	}
+	if _, ok := u.ActionView(); ok {
+		t.Error("a broken form should not open a command window")
+	}
+
+	// Esc closes the form and drops the values.
+	u.Update(Input{Kind: InputBack})
+	if _, ok := u.FormView(); ok {
+		t.Error("esc should close the form")
+	}
+	u.Update(Input{Kind: InputRune, Rune: 'n'})
+	form, _ = u.FormView()
+	if form.Fields[0].Value != "" {
+		t.Errorf("the reopened form kept a value: %+v", form.Fields)
+	}
+}
+
+func TestUsersMenu(t *testing.T) {
+	u := loadedUsers(t, nil)
+	u.Update(Input{Kind: InputSelect}) // alice
+	menu, ok := u.MenuView()
+	if !ok || menu.Title != "User alice" {
+		t.Fatalf("menu = %+v, open = %v", menu, ok)
+	}
+	want := []string{"Delete user", "Change password", "Remove from sudo group", "Set public SSH key"}
+	if got := menuLabels(menu); !slices.Equal(got, want) {
+		t.Errorf("options = %v, want %v", got, want)
+	}
+	if !menu.Options[0].Danger {
+		t.Error("the delete action should read as a danger")
+	}
+	u.Update(Input{Kind: InputBack})
+	if _, ok := u.MenuView(); ok {
+		t.Error("esc should close the menu")
+	}
+
+	// bob is not in sudo, so his menu offers the add action.
+	u.Update(Input{Kind: InputDown})
+	u.Update(Input{Kind: InputSelect})
+	menu, _ = u.MenuView()
+	want = []string{"Delete user", "Change password", "Add to sudo group", "Set public SSH key"}
+	if got := menuLabels(menu); !slices.Equal(got, want) {
+		t.Errorf("bob options = %v, want %v", got, want)
+	}
+}
+
+func TestUsersMenuSudoActions(t *testing.T) {
+	u := loadedUsers(t, nil)
+	u.Update(Input{Kind: InputSelect})
+	u.Update(Input{Kind: InputDown})
+	u.Update(Input{Kind: InputDown}) // Remove from sudo group
+	u.Update(Input{Kind: InputSelect})
+	if _, ok := u.MenuView(); ok {
+		t.Error("running an action should close the menu")
+	}
+	action, ok := u.ActionView()
+	if !ok || action.Command != "gpasswd --delete alice sudo" {
+		t.Errorf("action = %+v", action)
+	}
+
+	// bob gets the add command.
+	u.Update(Input{Kind: InputBack})
+	u.Update(Input{Kind: InputDown})
+	u.Update(Input{Kind: InputSelect})
+	u.Update(Input{Kind: InputDown})
+	u.Update(Input{Kind: InputDown}) // Add to sudo group
+	u.Update(Input{Kind: InputSelect})
+	action, _ = u.ActionView()
+	if action.Command != "usermod --append --groups sudo bob" {
+		t.Errorf("add command = %q", action.Command)
+	}
+}
+
+func TestUsersMenuDelete(t *testing.T) {
+	u := loadedUsers(t, nil)
+	u.Update(Input{Kind: InputDown})   // bob
+	u.Update(Input{Kind: InputSelect}) // menu
+	u.Update(Input{Kind: InputSelect}) // Delete user
+	action, ok := u.ActionView()
+	if !ok || action.State != ActionPending || action.Command != "userdel --remove bob" {
+		t.Fatalf("action = %+v, open = %v", action, ok)
+	}
+	if action.HiddenInput {
+		t.Error("a delete sends no hidden input")
+	}
+}
+
+func TestUsersMenuPasswordForm(t *testing.T) {
+	u := loadedUsers(t, nil)
+	u.Update(Input{Kind: InputSelect}) // alice menu
+	u.Update(Input{Kind: InputDown})   // Change password
+	u.Update(Input{Kind: InputSelect})
+	form, ok := u.FormView()
+	if !ok || form.Title != "New password for alice" || len(form.Fields) != 1 {
+		t.Fatalf("form = %+v, open = %v", form, ok)
+	}
+	if !form.Fields[0].Secret {
+		t.Error("the password field should be secret")
+	}
+	typeUserText(u, "hunter2")
+	u.Update(Input{Kind: InputSelect})
+	action, ok := u.ActionView()
+	if !ok || action.Command != "chpasswd" || !action.HiddenInput {
+		t.Errorf("action = %+v, open = %v", action, ok)
+	}
+}
+
+func TestUsersMenuSSHKeyForm(t *testing.T) {
+	u := loadedUsers(t, nil)
+	u.Update(Input{Kind: InputSelect}) // alice menu
+	for range 3 {
+		u.Update(Input{Kind: InputDown}) // Set public SSH key
+	}
+	u.Update(Input{Kind: InputSelect})
+	form, ok := u.FormView()
+	if !ok || form.Title != "Public SSH key for alice" || len(form.Fields) != 1 {
+		t.Fatalf("form = %+v, open = %v", form, ok)
+	}
+	typeUserText(u, "ssh-ed25519 AAAAC3Nza alice@laptop")
+	u.Update(Input{Kind: InputSelect})
+	action, ok := u.ActionView()
+	if !ok || !action.HiddenInput ||
+		!strings.Contains(action.Command, "authorized_keys") {
+		t.Errorf("action = %+v, open = %v", action, ok)
+	}
+}
+
+func TestUsersDeleteActionRuns(t *testing.T) {
+	run := usersRunner()
+	act := &streamStub{lines: []string{"removing"}}
+	u := NewUsers(run, act)
+	u.Update(u.Init()())
+	u.Update(Input{Kind: InputDown})   // bob
+	u.Update(Input{Kind: InputSelect}) // menu
+	u.Update(Input{Kind: InputSelect}) // Delete user
+	runUsersWindow(t, u)
+
+	if !slices.Contains(act.commands, "userdel --remove bob") {
+		t.Errorf("commands = %v", act.commands)
+	}
+	if u.note != "User bob is deleted." || u.noteErr != nil {
+		t.Errorf("note = %q, err = %v", u.note, u.noteErr)
+	}
+	reads := 0
+	for _, command := range run.commands {
+		if command == "getent passwd" {
+			reads++
+		}
+	}
+	if reads != 2 {
+		t.Errorf("getent passwd reads = %d, want the load and the reload", reads)
+	}
+
+	// The result window stays open until the user closes it.
+	action, ok := u.ActionView()
+	if !ok || action.State != ActionDone {
+		t.Fatalf("window after the end = %+v, open = %v", action, ok)
+	}
+	u.Update(Input{Kind: InputSelect})
+	if _, ok := u.ActionView(); ok {
+		t.Error("enter on the result should close the window")
+	}
+}
+
+func TestUsersPasswordSendsHiddenInput(t *testing.T) {
+	act := &inputStreamStub{}
+	u := NewUsers(usersRunner(), act)
+	u.Update(u.Init()())
+	u.Update(Input{Kind: InputSelect}) // alice menu
+	u.Update(Input{Kind: InputDown})   // Change password
+	u.Update(Input{Kind: InputSelect})
+	typeUserText(u, "hunter2")
+	u.Update(Input{Kind: InputSelect}) // submit
+	runUsersWindow(t, u)
+
+	if !slices.Equal(act.inputs, []string{"alice:hunter2\n"}) {
+		t.Errorf("inputs = %q, want the password line", act.inputs)
+	}
+	if u.note != "The password of alice is changed." {
+		t.Errorf("note = %q", u.note)
+	}
+}
+
+func TestUsersActionFailureKeepsTheReason(t *testing.T) {
+	act := &streamStub{lines: []string{"userdel: user bob is currently used"}, err: errors.New("exit status 8")}
+	u := loadedUsers(t, act)
+	u.Update(Input{Kind: InputDown})
+	u.Update(Input{Kind: InputSelect})
+	u.Update(Input{Kind: InputSelect}) // Delete user
+	runUsersWindow(t, u)
+	if u.noteErr == nil || !strings.Contains(u.noteErr.Error(), "Delete user failed") {
+		t.Errorf("noteErr = %v, want the action and the reason", u.noteErr)
+	}
+}
+
+func TestUsersSystemTabReadOnly(t *testing.T) {
+	u := loadedUsers(t, nil)
+	u.Update(Input{Kind: InputRight})
+	u.Update(Input{Kind: InputSelect})
+	if _, ok := u.MenuView(); ok {
+		t.Error("the system tab should open no action menu")
+	}
+	u.Update(Input{Kind: InputRune, Rune: 'n'})
+	if _, ok := u.FormView(); ok {
+		t.Error("the system tab should open no create form")
+	}
+}
+
+func TestUsersMenuHidesTheKeyWithoutHome(t *testing.T) {
+	u := NewUsers(errRunner{}, nil)
+	u.Update(usersLoaded{users: []sys.User{{Name: "alice", UID: 1000}}})
+	u.Update(Input{Kind: InputSelect})
+	menu, _ := u.MenuView()
+	for _, label := range menuLabels(menu) {
+		if label == "Set public SSH key" {
+			t.Error("an account without a home needs no key action")
+		}
+	}
+}
+
 // frameText joins all span texts of a frame for test assertions.
 func frameText(f view.Frame) string {
 	var b strings.Builder
@@ -424,7 +859,7 @@ func frameText(f view.Frame) string {
 
 // TestUsersSelectionBar checks the cursor row bar of the users table.
 func TestUsersSelectionBar(t *testing.T) {
-	u := NewUsers(errRunner{})
+	u := NewUsers(errRunner{}, nil)
 	u.Update(usersLoaded{users: []sys.User{{Name: "alice", UID: 1000}}})
 
 	// Without the focus the table shows no cursor mark at all.

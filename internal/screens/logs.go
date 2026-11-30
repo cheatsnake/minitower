@@ -104,7 +104,7 @@ func (l *logsRun) startFollow(streamer sys.Streamer, unit string) Cmd {
 	l.following = true
 	l.stopRequested = false
 	l.followErr = nil
-	l.events = sys.StartAction(ctx, streamer, sys.UnitLogsFollowCommand(unit))
+	l.events = sys.StartAction(ctx, streamer, sys.UnitLogsFollowCommand(unit), "")
 	return waitLogEvent(l.events)
 }
 

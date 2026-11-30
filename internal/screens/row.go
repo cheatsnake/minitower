@@ -33,7 +33,7 @@ func NewRow(deps Deps) []Screen {
 		NewSSH(deps.Run),
 		NewSystem(deps.Run, deps.Act, deps.EOL, deps.Lists),
 		NewPorts(deps.Run, deps.Act),
-		NewUsers(deps.Run),
+		NewUsers(deps.Run, deps.Act),
 		NewFail2ban(deps.Run, deps.Act),
 		NewJournal(deps.Run),
 		NewServices(deps.Run, deps.Act, deps.Follow),

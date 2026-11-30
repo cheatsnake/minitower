@@ -33,6 +33,15 @@ type Streamer interface {
 	Stream(ctx context.Context, out func(line string), name string, args ...string) error
 }
 
+// InputStreamer is a Streamer that can feed hidden input to a command,
+// such as a password for chpasswd or a public key for an append. The
+// input never appears in the command line, so the command window can
+// show the command without showing a secret.
+type InputStreamer interface {
+	Streamer
+	StreamInput(ctx context.Context, input string, out func(line string), name string, args ...string) error
+}
+
 // OSRunner runs commands on the host with os/exec.
 type OSRunner struct {
 	timeout time.Duration
@@ -88,10 +97,26 @@ func (r OSRunner) Run(ctx context.Context, name string, args ...string) (string,
 // change the system: the output of stdout and stderr arrives as one
 // stream, line by line, while the command runs.
 func (r OSRunner) Stream(ctx context.Context, out func(line string), name string, args ...string) error {
+	return r.stream(ctx, "", out, name, args...)
+}
+
+// StreamInput implements InputStreamer. The command reads input on its
+// standard input; the input stays out of the command line and out of
+// the output stream.
+func (r OSRunner) StreamInput(ctx context.Context, input string, out func(line string), name string, args ...string) error {
+	return r.stream(ctx, input, out, name, args...)
+}
+
+// stream runs one command with an optional hidden input and sends its
+// merged output to out.
+func (r OSRunner) stream(ctx context.Context, input string, out func(line string), name string, args ...string) error {
 	ctx, cancel := r.withTimeout(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = actionEnv()
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	lines := &lineWriter{out: out}
 	cmd.Stdout = lines
 	cmd.Stderr = lines // the same writer: os/exec feeds both to one pipe

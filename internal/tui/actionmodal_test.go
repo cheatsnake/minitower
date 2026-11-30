@@ -100,6 +100,21 @@ func TestRenderActionModalFailure(t *testing.T) {
 	}
 }
 
+func TestRenderActionModalHiddenInput(t *testing.T) {
+	action := screens.ActionView{
+		Title:       "Change the password of alice",
+		Command:     "chpasswd",
+		State:       screens.ActionPending,
+		HiddenInput: true,
+	}
+	box := renderActionModal(action, 0, 100, 30)
+	for _, want := range []string{"$ chpasswd", "input sent hidden"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("window lost %q: %q", want, box)
+		}
+	}
+}
+
 func TestOutputWindow(t *testing.T) {
 	output := []string{"a", "b", "c"}
 	if got := outputWindow(output, 2, 0); !slices.Equal(got, []string{"b", "c"}) {

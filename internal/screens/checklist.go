@@ -350,7 +350,7 @@ func (c *Checklist) focusedItem() (checklistItem, bool) {
 // beginFix opens the command window for one fix step and waits for
 // the user to run it.
 func (c *Checklist) beginFix(step checks.Step) {
-	c.action.begin(step.Description, step.Command)
+	c.action.begin(step.Description, step.Command, "")
 	c.noteErr = nil
 }
 

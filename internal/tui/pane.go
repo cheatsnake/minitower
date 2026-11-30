@@ -9,16 +9,16 @@ import (
 )
 
 // paneBox renders a pane frame around the body of a screen. The first
-// body line is the pane title, and a border line under it separates
-// the title from the body. The box fills the rectangle exactly:
-// W cells wide, H cells tall.
-func paneBox(title, body string, rect Rect, focused bool) string {
+// body line is the pane title with its optional key hint on the right,
+// and a border line under it separates the title from the body. The box
+// fills the rectangle exactly: W cells wide, H cells tall.
+func paneBox(title, hint, body string, rect Rect, focused bool) string {
 	frame := stylePane
 	if focused {
 		frame = stylePaneFocus
 	}
 	content := body
-	if title != "" {
+	if title != "" || hint != "" {
 		titleStyle := styleText.Bold(true)
 		if focused {
 			titleStyle = styleAccent
@@ -27,7 +27,7 @@ func paneBox(title, body string, rect Rect, focused bool) string {
 		if focused {
 			rule = stylePaneRuleFoc
 		}
-		content = titleStyle.Render(title) + "\n" +
+		content = ComposeSections(rect.W-4, titleStyle.Render(title), "", styleFaint.Render(hint)) + "\n" +
 			rule.Render(strings.Repeat("─", rect.W-4)) + "\n" + body
 	}
 	return frame.

@@ -57,6 +57,9 @@ func actionHead(action screens.ActionView, inner int) []string {
 	for _, line := range command {
 		lines = append(lines, modalLine(styleText, line, inner))
 	}
+	if action.HiddenInput {
+		lines = append(lines, modalLine(styleFaint, "(input sent hidden)", inner))
+	}
 	return append(lines, modalLine(styleFaint, strings.Repeat("─", inner), inner))
 }
 

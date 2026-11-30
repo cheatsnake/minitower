@@ -396,7 +396,7 @@ func (s *Services) selectDetail(action serviceAction) (Screen, Cmd) {
 // beginAction opens the command window for an action and waits for
 // the user to run it.
 func (s *Services) beginAction(action serviceAction) {
-	s.action.begin(action.title(), action.argv())
+	s.action.begin(action.title(), action.argv(), "")
 	s.current = action
 	s.note, s.noteErr = "", nil
 }

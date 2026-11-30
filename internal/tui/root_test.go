@@ -785,6 +785,7 @@ type markerMsg struct{}
 // recordingScreen is a fake screen that records what the root sends.
 type recordingScreen struct {
 	title   string
+	hint    string
 	inputs  []screens.Input
 	ticks   int
 	started bool
@@ -793,6 +794,8 @@ type recordingScreen struct {
 }
 
 func (r *recordingScreen) Title() string { return r.title }
+
+func (r *recordingScreen) TitleHint() string { return r.hint }
 
 func (r *recordingScreen) Init() screens.Cmd {
 	r.started = true

@@ -152,6 +152,15 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if action, owner, ok := m.actionWindow(); ok {
 		return m.handleActionKey(msg, action, owner)
 	}
+	if _, owner, ok := m.formWindow(); ok {
+		// A form owns the keys until it closes: the arrows move
+		// between the fields, and every rune is text.
+		return m.handleFormKey(msg, owner)
+	}
+	if _, owner, ok := m.menuWindow(); ok {
+		// A menu walks its actions like a guide walks its steps.
+		return m.handleMenuKey(msg, owner)
+	}
 	if _, owner, ok := m.guideWindow(); ok {
 		// No command window can be open now: a guide holds the keys
 		// until it closes.
@@ -290,6 +299,61 @@ func (m Model) handleGuideKey(msg tea.KeyMsg, owner int) (tea.Model, tea.Cmd) {
 	return m.sendInput(owner, input)
 }
 
+// handleMenuKey handles keys while a menu window is open. The window
+// owns the keys: the arrows and j/k walk the actions, enter runs the
+// marked one, esc (and q) close the window, and every other key waits.
+func (m Model) handleMenuKey(msg tea.KeyMsg, owner int) (tea.Model, tea.Cmd) {
+	var input screens.Input
+	switch msg.String() {
+	case keyScreenUp, keyScreenUpAlt:
+		input = screens.Input{Kind: screens.InputUp}
+	case keyScreenDown, keyScreenDownAlt:
+		input = screens.Input{Kind: screens.InputDown}
+	case keyScreenSelect, keyScreenSelect2:
+		input = screens.Input{Kind: screens.InputSelect}
+	case keyScreenBack, keyQuit:
+		input = screens.Input{Kind: screens.InputBack}
+	default:
+		return m, nil
+	}
+	return m.sendInput(owner, input)
+}
+
+// handleFormKey handles keys while a form window is open. The window
+// owns the keys: the arrows move between the fields, runes and
+// backspace edit the focused one, enter submits, esc closes the window,
+// and every other key waits. The vim keys j and k and the q key are
+// plain text here, and a space stays a space: a real name needs both.
+func (m Model) handleFormKey(msg tea.KeyMsg, owner int) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case keyScreenUp:
+		return m.sendInput(owner, screens.Input{Kind: screens.InputUp})
+	case keyScreenDown:
+		return m.sendInput(owner, screens.Input{Kind: screens.InputDown})
+	case keyScreenSelect:
+		return m.sendInput(owner, screens.Input{Kind: screens.InputSelect})
+	case keyScreenBack:
+		return m.sendInput(owner, screens.Input{Kind: screens.InputBack})
+	case keyScreenBackspace:
+		return m.sendInput(owner, screens.Input{Kind: screens.InputBackspace})
+	case keyScreenSelect2:
+		return m.sendInput(owner, screens.Input{Kind: screens.InputRune, Rune: ' '})
+	}
+	if msg.Type != tea.KeyRunes || len(msg.Runes) == 0 {
+		return m, nil
+	}
+	// A paste arrives as one key message: feed every rune to the form as
+	// text, so a public key pastes whole.
+	for _, r := range msg.Runes {
+		next, cmd := m.sendInput(owner, screens.Input{Kind: screens.InputRune, Rune: r})
+		m = next
+		if cmd != nil {
+			return m, cmd
+		}
+	}
+	return m, nil
+}
+
 // handleLogsKey handles keys while a logs window is open. The window
 // owns the keys: the arrows and j/k scroll the lines, f toggles the
 // live follow, esc (and q) close the window, and every other key
@@ -401,6 +465,52 @@ func (m Model) logsWindow() (screens.LogsView, int, bool) {
 	}
 	logs, open := viewer.LogsView()
 	return logs, index, open
+}
+
+// formViewer is a screen with a form window: the typed fields of one
+// change.
+type formViewer interface {
+	FormView() (screens.FormView, bool)
+}
+
+// formWindow returns the form window of the focused screen and its
+// screen index.
+func (m Model) formWindow() (screens.FormView, int, bool) {
+	index := m.focusedScreen()
+	if index < 0 {
+		return screens.FormView{}, 0, false
+	}
+	viewer, ok := m.screens[index].(formViewer)
+	if !ok {
+		return screens.FormView{}, 0, false
+	}
+	form, open := viewer.FormView()
+	return form, index, open
+}
+
+// menuViewer is a screen with a menu window: the actions of one item.
+type menuViewer interface {
+	MenuView() (screens.MenuView, bool)
+}
+
+// menuWindow returns the menu window of the focused screen and its
+// screen index.
+func (m Model) menuWindow() (screens.MenuView, int, bool) {
+	index := m.focusedScreen()
+	if index < 0 {
+		return screens.MenuView{}, 0, false
+	}
+	viewer, ok := m.screens[index].(menuViewer)
+	if !ok {
+		return screens.MenuView{}, 0, false
+	}
+	menu, open := viewer.MenuView()
+	return menu, index, open
+}
+
+// titleHinter is a screen that shows a key hint right of its title.
+type titleHinter interface {
+	TitleHint() string
 }
 
 // focusedScreen returns the screen row index of the focused pane, or
@@ -580,6 +690,12 @@ func (m Model) View() string {
 	if guide, _, ok := m.guideWindow(); ok {
 		view = m.viewGuideModal(view, guide)
 	}
+	if menu, _, ok := m.menuWindow(); ok {
+		view = m.viewMenuModal(view, menu)
+	}
+	if form, _, ok := m.formWindow(); ok {
+		view = m.viewFormModal(view, form)
+	}
 	if action, _, ok := m.actionWindow(); ok {
 		view = m.viewActionModal(view, action)
 	}
@@ -596,13 +712,17 @@ func (m Model) viewGrid(width, height int) string {
 	for i, rect := range rects {
 		focused := m.focus == i
 		if row[i] < 0 {
-			boxes[i] = paneBox("", styleFaint.Render("empty"), rect, focused)
+			boxes[i] = paneBox("", "", styleFaint.Render("empty"), rect, focused)
 			continue
 		}
 		screen := m.screens[row[i]]
 		title := screen.Title()
+		hint := ""
+		if hinter, ok := screen.(titleHinter); ok {
+			hint = hinter.TitleHint()
+		}
 		body := renderFrame(screen.View(rect.W-4, rect.H-4), rect.W-4, rect.H-4)
-		boxes[i] = paneBox(title, body, rect, focused)
+		boxes[i] = paneBox(title, hint, body, rect, focused)
 	}
 	return joinPanes(kind, boxes)
 }
@@ -626,6 +746,22 @@ func (m Model) viewModal(base string) string {
 // viewGuideModal draws the guide window over the rendered view.
 func (m Model) viewGuideModal(base string, guide screens.GuideView) string {
 	box := renderGuideModal(guide, m.width, m.height)
+	top := (m.height - lipgloss.Height(box)) / 2
+	left := (m.width - lipgloss.Width(box)) / 2
+	return Overlay(base, box, max(top, 0), max(left, 0))
+}
+
+// viewMenuModal draws the action menu over the rendered view.
+func (m Model) viewMenuModal(base string, menu screens.MenuView) string {
+	box := renderMenuModal(menu, m.width)
+	top := (m.height - lipgloss.Height(box)) / 2
+	left := (m.width - lipgloss.Width(box)) / 2
+	return Overlay(base, box, max(top, 0), max(left, 0))
+}
+
+// viewFormModal draws the form window over the rendered view.
+func (m Model) viewFormModal(base string, form screens.FormView) string {
+	box := renderFormModal(form, m.width)
 	top := (m.height - lipgloss.Height(box)) / 2
 	left := (m.width - lipgloss.Width(box)) / 2
 	return Overlay(base, box, max(top, 0), max(left, 0))

@@ -292,7 +292,7 @@ func (p *Ports) updateDetail(in Input) (Screen, Cmd) {
 // beginAction opens the command window for an action and waits for
 // the user to run it.
 func (p *Ports) beginAction(action portAction) {
-	p.action.begin(action.title(), action.argv())
+	p.action.begin(action.title(), action.argv(), "")
 	p.current = action
 	p.note, p.noteErr = "", nil
 }
