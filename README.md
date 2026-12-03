@@ -1,8 +1,9 @@
-# minitower
+<h2 align="center">minitower</h2>
+<p align="center">Secure your Linux server easy way</p>
 
-**minitower** is a TUI app that helps you secure your Linux servers.
+<img src="https://i.ibb.co/svxV5DH2/output.gif" alt="Example" />
 
-The program includes a ready-made checklist that covers the basic security aspects of a typical VPS, with step-by-step guidance on how to fix each issue. Inside you will also find several modules for monitoring and managing the system:
+**minitower** is a TUI app that helps you secure your Linux servers. The program includes a ready-made checklist that covers the basic security aspects of a typical VPS, with step-by-step guidance on how to fix each issue. Inside you will also find several modules for monitoring and managing the system:
 
 - SSH login monitoring
 - System and package update management
